@@ -9,9 +9,10 @@ RUN dnf -y install python3.12 python3.12-pip python3.12-devel gcc libffi-devel \
  && bash /tmp/install_rust.sh \
  && rm /tmp/install_rust.sh
 
-COPY requirements.txt /tmp/requirements.txt
-RUN PATH="/root/.cargo/bin:$PATH" PIP_NO_BINARY=cryptography \
-      python3.12 -m pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt
+COPY build-requirements.txt requirements.txt /tmp/
+RUN python3.12 -m pip install --no-cache-dir --no-deps --require-hashes -r /tmp/build-requirements.txt \
+ && PATH="/root/.cargo/bin:$PATH" python3.12 -m pip install --no-cache-dir --require-hashes \
+      --no-build-isolation --no-binary cryptography -r /tmp/requirements.txt
 
 RUN printf '#!/bin/sh\nexec python3.12 /asadm/asadm.py "$@"\n' > /usr/local/bin/asadm \
  && printf '#!/bin/sh\nexec python3.12 /asadm/asinfo/asinfo.py "$@"\n' > /usr/local/bin/asinfo \

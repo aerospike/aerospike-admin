@@ -56,11 +56,7 @@ exec "$ASADM_PYTHON" "$ASADM_SCRIPT" "$@"
 """
 
 NO_USER_WARNING = "WARNING: --password: ignored because no user is set"
-LEGACY_PROVIDER_WARNING = (
-    "<frozen importlib._bootstrap>:488: Warning: OpenSSL 3's legacy provider failed"
-    " to load. Legacy algorithms will not be available. If you need those"
-    " algorithms, check your OpenSSL configuration."
-)
+LEGACY_PROVIDER_WARNING = "<frozen importlib._bootstrap>:488: Warning: OpenSSL 3's legacy provider failed to load. Legacy algorithms will not be available. If you need those algorithms, check your OpenSSL configuration."
 READ_WARNING = (
     "WARNING: Config file read error : /etc/aerospike/astools.conf Permission denied"
 )

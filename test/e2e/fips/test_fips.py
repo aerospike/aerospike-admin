@@ -23,7 +23,7 @@ import tempfile
 import unittest
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from test.e2e import lib, util
 
@@ -36,6 +36,24 @@ WORK = lib.absolute_path(lib.WORK_DIRECTORY, "fips")
 CLIENT_WORK = "/asadm/test/e2e/%s/fips" % lib.WORK_DIRECTORY
 CLIENT_CERTS = "/asadm/test/e2e/certs"
 SSHD_LOG = "/var/log/sshd.log"
+SSH_KEYS = {
+    "id_rsa": lambda: rsa.generate_private_key(public_exponent=65537, key_size=3072),
+    "id_ecdsa": lambda: ec.generate_private_key(ec.SECP256R1()),
+    "id_ed25519": ed25519.Ed25519PrivateKey.generate,
+}
+
+
+def lock_requirements(*names):
+    return subprocess.check_output(
+        [
+            sys.executable,
+            "-I",
+            os.path.join(BIN, "lock_requirements.py"),
+            os.path.join(REPO_ROOT, "Pipfile.lock"),
+            *names,
+        ],
+        text=True,
+    )
 
 
 def build_client_image():
@@ -43,17 +61,11 @@ def build_client_image():
         shutil.copy(os.path.join(os.path.dirname(__file__), "Dockerfile"), context)
         shutil.copy(os.path.join(BIN, "install_rust.sh"), context)
         with open(os.path.join(context, "requirements.txt"), "w") as f:
-            f.write(
-                subprocess.check_output(
-                    [
-                        sys.executable,
-                        "-I",
-                        os.path.join(BIN, "lock_requirements.py"),
-                        os.path.join(REPO_ROOT, "Pipfile.lock"),
-                    ],
-                    text=True,
-                )
-            )
+            f.write(lock_requirements())
+        # Built without isolation, as build_package.sh does, so pip uses these
+        # hash-checked build tools instead of fetching them unpinned.
+        with open(os.path.join(context, "build-requirements.txt"), "w") as f:
+            f.write(lock_requirements("maturin", "setuptools", "cffi", "pycparser"))
 
         for chunk in lib.DOCKER_CLIENT.api.build(
             path=context, tag=CLIENT_IMAGE, rm=True, decode=True
@@ -72,14 +84,59 @@ def remove_client():
         pass
 
 
-def start_sshd(server, public_key):
+def start_pki_tls_server():
+    """One TLS node that requires a client certificate, with a PKI user named
+    after the client certificate's common name."""
+    with open(lib.absolute_path("aerospike_tls.conf")) as f:
+        template = f.read().replace(
+            "tls-authenticate-client false", "tls-authenticate-client any"
+        )
+    lib.start(
+        num_nodes=1, template_file="aerospike_tls.conf", template_content=template
+    )
+    lib.CLIENT.admin_create_user(
+        "asadm-client", "unused-password", ["sys-admin", "read-write"]
+    )
+    server = lib.NODES[0]
+    server.reload()
+    return server
+
+
+def write_ssh_keys():
+    """Writes an OpenSSH private key per SSH_KEYS name to WORK and returns their
+    public keys."""
+    os.makedirs(WORK, exist_ok=True)
+    public_keys = []
+    for name, key in SSH_KEYS.items():
+        private_key = key()
+        with open(os.path.join(WORK, name), "wb") as f:
+            f.write(
+                private_key.private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.OpenSSH,
+                    serialization.NoEncryption(),
+                )
+            )
+        public_keys.append(
+            private_key.public_key()
+            .public_bytes(
+                serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
+            )
+            .decode()
+        )
+    return public_keys
+
+
+def start_sshd(server, public_keys):
     script = (
         "set -e; apt-get update -qq; "
         "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "
         "openssh-server >/dev/null; "
         "mkdir -p /run/sshd /root/.ssh; chmod 700 /root/.ssh; "
-        "echo '%s' > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; "
-        "/usr/sbin/sshd -E %s -o LogLevel=DEBUG1" % (public_key, SSHD_LOG)
+        "printf '%%s\\n' %s > /root/.ssh/authorized_keys; "
+        "chmod 600 /root/.ssh/authorized_keys; "
+        "/usr/sbin/sshd -E %s -o LogLevel=DEBUG1"
+        % (" ".join("'%s'" % k for k in public_keys), SSHD_LOG)
     )
     result = server.exec_run(["sh", "-c", script])
     if result.exit_code != 0:
@@ -116,43 +173,29 @@ class TestFIPS(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         build_client_image()
-        with open(lib.absolute_path("aerospike_tls.conf")) as f:
-            template = f.read().replace(
-                "tls-authenticate-client false", "tls-authenticate-client any"
-            )
-        lib.start(
-            num_nodes=1, template_file="aerospike_tls.conf", template_content=template
-        )
-        lib.CLIENT.admin_create_user(
-            "asadm-client", "unused-password", ["sys-admin", "read-write"]
-        )
-
-        cls.server = server = lib.NODES[0]
-        server.reload()
-        cls.server_ip = server.attrs["NetworkSettings"]["Networks"]["bridge"][
+        cls.server = start_pki_tls_server()
+        cls.server_ip = cls.server.attrs["NetworkSettings"]["Networks"]["bridge"][
             "IPAddress"
         ]
-        cls.server_hostname = server.attrs["Config"]["Hostname"]
+        cls.server_hostname = cls.server.attrs["Config"]["Hostname"]
+        start_sshd(cls.server, write_ssh_keys())
+        cls.start_client()
 
-        os.makedirs(WORK, exist_ok=True)
-        key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-        with open(os.path.join(WORK, "id_rsa"), "wb") as f:
-            f.write(
-                key.private_bytes(
-                    serialization.Encoding.PEM,
-                    serialization.PrivateFormat.OpenSSH,
-                    serialization.NoEncryption(),
-                )
-            )
-        start_sshd(
-            server,
-            key.public_key()
-            .public_bytes(
-                serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH
-            )
-            .decode(),
-        )
+        cls.tls = (
+            "-h {ip}:localhost:{port} --tls-enable --tls-cafile {certs}/ca.pem "
+            "--tls-certfile {certs}/client.pem --tls-keyfile {certs}/client.key"
+        ).format(ip=cls.server_ip, port=lib.TLS_PORT, certs=CLIENT_CERTS)
+        cls.password_login = cls.tls + " -Uadmin -Padmin"
+        cls.pki_login = cls.tls + " --auth PKI"
 
+    @classmethod
+    def tearDownClass(cls):
+        remove_client()
+        lib.stop()
+        lib.cleanup_tls_certs()
+
+    @classmethod
+    def start_client(cls):
         remove_client()
         cls.client = lib.DOCKER_CLIENT.containers.run(
             CLIENT_IMAGE,
@@ -169,19 +212,6 @@ class TestFIPS(unittest.TestCase):
         )
         if cp.returncode != 0:
             raise Exception("ssh-keyscan failed: %s" % cp.stderr)
-
-        cls.tls = (
-            "-h {ip}:localhost:{port} --tls-enable --tls-cafile {certs}/ca.pem "
-            "--tls-certfile {certs}/client.pem --tls-keyfile {certs}/client.key"
-        ).format(ip=cls.server_ip, port=lib.TLS_PORT, certs=CLIENT_CERTS)
-        cls.password_login = cls.tls + " -Uadmin -Padmin"
-        cls.pki_login = cls.tls + " --auth PKI"
-
-    @classmethod
-    def tearDownClass(cls):
-        remove_client()
-        lib.stop()
-        lib.cleanup_tls_certs()
 
     @classmethod
     def _run(cls, cmd, fips=True):
@@ -234,17 +264,17 @@ class TestFIPS(unittest.TestCase):
         self.assertEqual(cp.returncode, 0, cp.stderr)
         self.assertRegex(cp.stdout, r"^\d+\.\d+")
 
-    def test_collectinfo_collects_system_statistics_over_ssh(self):
-        logged_before = len(sshd_log(self.server))
+    def collectinfo_over_ssh(self, key_name):
+        """Runs collectinfo with SSH as root using WORK/<key_name>; returns the
+        completed process and the bundle's ascinfo.json."""
+        prefix = "asadm_fips_%s_" % key_name
         cp = self._run(
             "cd /tmp && asadm %s -e 'collectinfo --enable-ssh --ssh-user root "
-            "--ssh-key %s/id_rsa --output-prefix asadm_fips_ssh_'"
-            % (self.password_login, CLIENT_WORK)
+            "--ssh-key %s/%s --output-prefix %s'"
+            % (self.password_login, CLIENT_WORK, key_name, prefix)
         )
-        self.assertEqual(cp.returncode, 0, cp.stderr)
-
         archive, _ = self.client.get_archive(
-            util.get_collectinfo_path(cp, "/tmp/asadm_fips_ssh_")
+            util.get_collectinfo_path(cp, "/tmp/" + prefix)
         )
         with tarfile.open(fileobj=io.BytesIO(b"".join(archive))) as outer:
             bundle = outer.extractfile(outer.getmembers()[0]).read()
@@ -254,15 +284,33 @@ class TestFIPS(unittest.TestCase):
                 for m in tf.getmembers()
                 if m.name.endswith("_ascinfo.json")
             )
+        return cp, ascinfo
 
-        self.assertEqual([self.server_hostname], sys_stat_nodenames(ascinfo))
+    def test_collectinfo_collects_system_statistics_over_ssh(self):
+        for key_name in ("id_rsa", "id_ecdsa"):
+            with self.subTest(key=key_name):
+                logged_before = len(sshd_log(self.server))
+                cp, ascinfo = self.collectinfo_over_ssh(key_name)
 
-        sessions = sshd_log(self.server)[logged_before:]
-        ciphers = negotiated(sessions, "kex: client->server cipher: ")
-        key_exchanges = negotiated(sessions, "kex: algorithm: ")
-        self.assertTrue(ciphers, "sshd logged no SSH session")
-        self.assertTrue(all(c.startswith("aes") for c in ciphers), ciphers)
-        self.assertFalse(any("25519" in k for k in key_exchanges), key_exchanges)
+                self.assertEqual(cp.returncode, 0, cp.stderr)
+                self.assertEqual([self.server_hostname], sys_stat_nodenames(ascinfo))
+                sessions = sshd_log(self.server)[logged_before:]
+                ciphers = negotiated(sessions, "kex: client->server cipher: ")
+                key_exchanges = negotiated(sessions, "kex: algorithm: ")
+                self.assertTrue(ciphers, "sshd logged no SSH session")
+                self.assertTrue(all(c.startswith("aes") for c in ciphers), ciphers)
+                self.assertFalse(
+                    any("25519" in k for k in key_exchanges), key_exchanges
+                )
+
+    def test_collectinfo_with_an_ed25519_key_omits_system_statistics(self):
+        """The host's FIPS provider offers no Ed25519, so collectinfo still
+        writes the bundle, without the node's system statistics, and exits 2."""
+        cp, ascinfo = self.collectinfo_over_ssh("id_ed25519")
+
+        self.assertEqual(cp.returncode, 2, cp.stdout + cp.stderr)
+        self.assertIn("Invalid EdDSA private key", cp.stdout + cp.stderr)
+        self.assertEqual([], sys_stat_nodenames(ascinfo))
 
     def test_log_analyzer_hashes_log_names_and_lines(self):
         logs = os.path.join(WORK, "logs")

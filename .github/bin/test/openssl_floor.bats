@@ -1,13 +1,32 @@
 #!/usr/bin/env bats
 #
-# Table test for openssl_floor.sh, the single read of each distro's OpenSSL
-# floor behind the rpm's openssl-libs requirement, assert_system_openssl and
-# hold_el_openssl.sh.
+# Table test for openssl_floor.sh, which reads OPENSSL_FLOOR_<distro> from
+# pkg/Makefile for assert_system_openssl, hold_el_openssl.sh and the amzn2023
+# legs, and checks that the package dependencies make expands name the same
+# floors. `rpm` is stubbed on PATH for -check.
 
 setup() {
   OPENSSL_FLOOR_SH="$(cd "$BATS_TEST_DIRNAME/.." && pwd)/openssl_floor.sh"
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   MAKEFILE="$BATS_TEST_TMPDIR/Makefile"
+  STUB_DIR="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$STUB_DIR"
+  cat >"$STUB_DIR/rpm" <<'STUB'
+#!/usr/bin/env bash
+printf '%s' "$STUB_OPENSSL_LIBS_VERSION"
+STUB
+  chmod +x "$STUB_DIR/rpm"
+}
+
+# floor_distros: the distros the repo's pkg/Makefile declares a floor for.
+floor_distros() {
+  sed -n 's/^OPENSSL_FLOOR_\([a-z0-9]*\)[[:space:]]*=.*/\1/p' "$REPO_ROOT/pkg/Makefile"
+}
+
+# check_host <makefile contents> <distro> <installed openssl-libs version>
+check_host() {
+  printf '%s\n' "$1" >"$MAKEFILE"
+  STUB_OPENSSL_LIBS_VERSION="$3" PATH="$STUB_DIR:$PATH" run "$OPENSSL_FLOOR_SH" -check "$2" "$MAKEFILE"
 }
 
 # assert_floor <makefile contents> <distro> <expected full> <expected minor>
@@ -65,26 +84,53 @@ assert_malformed() {
   [[ "$output" == usage:* ]]
 }
 
-@test "the repo's pkg/Makefile has a well-formed floor for every rpm distro that declares one" {
-  local distro
-  for distro in el9 el10 amzn2023; do
+@test "-check passes for the floor's line at or above the floor" {
+  check_host "OPENSSL_FLOOR_el9 = 3.2.2" el9 3.2.2
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  check_host "OPENSSL_FLOOR_amzn2023 = 3.0.8" amzn2023 3.0.10
+  [ "$status" -eq 0 ]
+}
+
+@test "-check fails above the floor's line, below the floor, or without a floor" {
+  check_host "OPENSSL_FLOOR_amzn2023 = 3.0.8" amzn2023 3.2.2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"openssl-libs 3.2.2 is not on the 3.0 line at or above 3.0.8"* ]]
+  check_host "OPENSSL_FLOOR_el9 = 3.2.2" el9 3.2.1
+  [ "$status" -eq 1 ]
+  check_host "OPENSSL_FLOOR_el9 = 3.2.2" el9 3.0.7
+  [ "$status" -eq 1 ]
+  check_host "OPENSSL_FLOOR_el9 = 3.2.2" el10 3.2.2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OPENSSL_FLOOR_el10 missing or malformed"* ]]
+}
+
+@test "the repo's pkg/Makefile has a well-formed floor for every distro that declares one" {
+  local distro distros
+  distros="$(floor_distros)"
+  [ -n "$distros" ]
+  for distro in $distros; do
     run "$OPENSSL_FLOOR_SH" "$distro"
     [ "$status" -eq 0 ]
     [[ "$output" =~ ^3\.[0-9]+\.[0-9]+$ ]]
   done
 }
 
-# rpm_openssl_depends <distro>: RPM_OPENSSL_DEPENDS as pkg/Makefile expands it.
-# A second -f, not --eval, which macOS's GNU Make 3.81 lacks.
-rpm_openssl_depends() {
-  printf 'print-rpm-openssl-depends:\n\t@echo "$(RPM_OPENSSL_DEPENDS)"\n' >"$BATS_TEST_TMPDIR/print.mk"
+# openssl_depends <RPM|DEB> <distro>: <kind>_OPENSSL_DEPENDS as pkg/Makefile
+# expands it. A second -f, not --eval, which macOS's GNU Make 3.81 lacks.
+openssl_depends() {
+  printf 'print-openssl-depends:\n\t@echo "$(%s_OPENSSL_DEPENDS)"\n' "$1" >"$BATS_TEST_TMPDIR/print.mk"
   make -s --no-print-directory -C "$REPO_ROOT/pkg" -f Makefile -f "$BATS_TEST_TMPDIR/print.mk" \
-    BUILD_DISTRO="$1" print-rpm-openssl-depends
+    BUILD_DISTRO="$2" print-openssl-depends
+}
+
+rpm_openssl_depends() {
+  openssl_depends RPM "$1"
 }
 
 @test "the rpm requires each distro's floor, and plain openssl-libs elsewhere" {
   local distro
-  for distro in el9 el10 amzn2023; do
+  for distro in $(floor_distros); do
     run rpm_openssl_depends "$distro"
     [ "$status" -eq 0 ]
     [ "$output" = "openssl-libs >= 1:$("$OPENSSL_FLOOR_SH" "$distro")" ]
@@ -92,4 +138,18 @@ rpm_openssl_depends() {
   run rpm_openssl_depends el8
   [ "$status" -eq 0 ]
   [ "$output" = "openssl-libs" ]
+}
+
+@test "the deb depends on libssl3, and on libssl1.1 for focal" {
+  run openssl_depends DEB ubuntu24.04
+  [ "$status" -eq 0 ]
+  [ "$output" = "libssl3 | libssl3t64" ]
+  run openssl_depends DEB ubuntu20.04
+  [ "$status" -eq 0 ]
+  [ "$output" = "libssl1.1" ]
+}
+
+@test "the package recipes pass those dependencies to fpm" {
+  grep -qF -- '--depends "$(DEB_OPENSSL_DEPENDS)"' "$REPO_ROOT/pkg/Makefile"
+  grep -qF -- '--depends "$(RPM_OPENSSL_DEPENDS)"' "$REPO_ROOT/pkg/Makefile"
 }
