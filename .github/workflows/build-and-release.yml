@@ -238,11 +238,13 @@ jobs:
           - ubuntu24.04
           - ubuntu26.04
     runs-on: ${{ matrix.host }}
+    # amzn2023: the last AL2023 release on OpenSSL 3.0, OPENSSL_FLOOR_amzn2023 in
+    # pkg/Makefile. An AL2023 host installs only its own release's OpenSSL.
     container: >-
       ${{ matrix.distro == 'el8' && 'redhat/ubi8:8.10' ||
         matrix.distro == 'el9' && 'redhat/ubi9:9.6' ||
         matrix.distro == 'el10' && 'redhat/ubi10:10.0' ||
-        matrix.distro == 'amzn2023' && 'amazonlinux:2023.9.20251208.0' ||
+        matrix.distro == 'amzn2023' && 'amazonlinux:2023.6.20250317.2' ||
         matrix.distro == 'debian12' && 'debian:bookworm-20230411' ||
         matrix.distro == 'debian13' && 'debian:trixie-20251020' ||
         matrix.distro == 'ubuntu22.04' && 'ubuntu:jammy-20231004' ||
@@ -595,11 +597,13 @@ jobs:
           - ubuntu24.04
           - ubuntu26.04
     runs-on: ${{ matrix.host }}
+    # amzn2023: the last AL2023 release on OpenSSL 3.0, OPENSSL_FLOOR_amzn2023 in
+    # pkg/Makefile. An AL2023 host installs only its own release's OpenSSL.
     container: >-
       ${{ matrix.distro == 'el8' && 'redhat/ubi8:8.10' ||
         matrix.distro == 'el9' && 'redhat/ubi9:9.6' ||
         matrix.distro == 'el10' && 'redhat/ubi10:10.0' ||
-        matrix.distro == 'amzn2023' && 'amazonlinux:2023.9.20251208.0' ||
+        matrix.distro == 'amzn2023' && 'amazonlinux:2023.6.20250317.2' ||
         matrix.distro == 'debian12' && 'debian:bookworm-20230411' ||
         matrix.distro == 'debian13' && 'debian:trixie-20251020' ||
         matrix.distro == 'ubuntu22.04' && 'ubuntu:jammy-20231004' ||

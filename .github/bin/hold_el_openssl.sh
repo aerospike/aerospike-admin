@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Holds OpenSSL at the EL9/EL10 base image's version, so host-linked extensions
-# import no OpenSSL symbols newer than OPENSSL_FLOOR (pkg/Makefile), while every
-# other package still updates from UBI. UBI keeps only each package's newest
-# build, so the Rocky vault for the base image's release is added beside it, for
-# `dnf --nobest` to fall back to and for the named packages (default:
-# openssl-devel) at exactly the held version.
+# import no OpenSSL symbols newer than OPENSSL_FLOOR_<distro> (pkg/Makefile),
+# while every other package still updates from UBI. UBI keeps only each
+# package's newest build, so the Rocky vault for the base image's release is
+# added beside it, for `dnf --nobest` to fall back to and for the named packages
+# (default: openssl-devel) at exactly the held version.
 #
 # Usage: hold_el_openssl.sh <distro> [package...]. A no-op on other distros.
 set -euo pipefail
@@ -27,8 +27,8 @@ if [ ! -f /.dockerenv ] && [ ! -f /run/.containerenv ] && [ -z "${CI:-}" ]; then
 	exit 1
 fi
 
-floor="$("$(dirname "${BASH_SOURCE[0]}")/openssl_floor.sh")"
-floor_minor="$("$(dirname "${BASH_SOURCE[0]}")/openssl_floor.sh" -minor)"
+floor="$("$(dirname "${BASH_SOURCE[0]}")/openssl_floor.sh" "$distro")"
+floor_minor="$("$(dirname "${BASH_SOURCE[0]}")/openssl_floor.sh" -minor "$distro")"
 
 ver="$(rpm -q --qf '%{VERSION}' openssl-libs)"
 case "$ver" in
@@ -43,7 +43,7 @@ case "$ver" in
 esac
 lowest="$(printf '%s\n' "$floor" "$ver" | sort -V | head -1)"
 if [ "$minor" -gt "$floor_minor" ] || [ "$lowest" != "$floor" ]; then
-	echo "hold_el_openssl: openssl-libs ${ver} is not on the 3.${floor_minor} line at or above ${floor} (OPENSSL_FLOOR in pkg/Makefile). Build ${distro} in the base image the workflows name, or move the floor." >&2
+	echo "hold_el_openssl: openssl-libs ${ver} is not on the 3.${floor_minor} line at or above ${floor} (OPENSSL_FLOOR_${distro} in pkg/Makefile). Build ${distro} in the base image the workflows name, or move the floor." >&2
 	exit 1
 fi
 

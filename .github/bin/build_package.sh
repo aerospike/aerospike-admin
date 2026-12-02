@@ -62,12 +62,12 @@ function assert_system_openssl() {
 			return 1
 		fi
 		local floor floor_minor above_floor
-		floor="$("$GIT_DIR/.github/bin/openssl_floor.sh")"
-		floor_minor="$("$GIT_DIR/.github/bin/openssl_floor.sh" -minor)"
+		floor="$("$GIT_DIR/.github/bin/openssl_floor.sh" "$ENV_DISTRO")"
+		floor_minor="$("$GIT_DIR/.github/bin/openssl_floor.sh" -minor "$ENV_DISTRO")"
 		above_floor=$({ find "$bundle" -name '*.so*' -type f -exec objdump -T {} + 2>/dev/null || true; } |
 			{ grep -oE 'OPENSSL_3\.[0-9]+' || true; } | sort -u | awk -F. -v floor="$floor_minor" '$2 > floor' | tr '\n' ' ')
 		if [ -n "$above_floor" ]; then
-			echo "the bundle needs OpenSSL symbols above 3.$floor_minor ($above_floor), but the rpm requires only openssl-libs >= 1:$floor. Build against OpenSSL 3.$floor_minor (install_deps holds el9 and el10 at their UBI base image's OpenSSL), or raise OPENSSL_FLOOR in pkg/Makefile" >&2
+			echo "the bundle needs OpenSSL symbols above 3.$floor_minor ($above_floor), but the $ENV_DISTRO rpm requires only openssl-libs >= 1:$floor. Build against OpenSSL 3.$floor_minor (install_deps holds el9 and el10 at their UBI base image's OpenSSL; amzn2023 builds in an AL2023 release that ships it), or raise OPENSSL_FLOOR_$ENV_DISTRO in pkg/Makefile" >&2
 			fail=1
 		fi
 		;;
