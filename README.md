@@ -15,8 +15,16 @@ full documentation can be found [here](https://docs.aerospike.com/tools/asinfo).
 
 ## Build and Install Aerospike Admin
 ### Runtime Dependencies
-There are no runtime dependencies.  This is because the python interpreter is now 
-bundled with asadm version 2.6 and later.
+The Python interpreter is bundled with asadm, but on Linux asadm uses the host's OpenSSL
+so it follows the host's FIPS mode and OpenSSL updates. The packages declare it:
+
+- RHEL 9 and 10: `openssl-libs >= 3.2.2`
+- Amazon Linux 2023: `openssl-libs >= 3.0.8`
+- RHEL 8: `openssl-libs`
+- Debian and Ubuntu: `libssl3` or `libssl3t64` (`libssl1.1` on Ubuntu 20.04)
+
+A bundle built with `make one-dir` or `make one-file` needs the same host OpenSSL. The macOS
+package bundles its own OpenSSL.
 
 ### Build Dependencies
 - python 3.12
