@@ -9,13 +9,14 @@ jobs:
   # workflows to pull release artifacts from
   snyk-test:
     uses: aerospike/aerospike-admin/.github/workflows/snyk-test.yml@master
+    secrets: inherit
   draft-release-notes:
     needs: snyk-test
     runs-on: ubuntu-latest
     name: Draft Release
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
