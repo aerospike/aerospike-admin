@@ -98,7 +98,8 @@ _install_distro_packages() {
       # --nobest: a package whose newest build needs a newer OpenSSL stays put
       # (systemd) or comes from the Rocky vault (ruby, rpm-build).
       dnf -y update --nobest
-      yum install -y "$(_readline_url_for "$distro")"
+      # A package given by URL skips repo gpgcheck; the hold imported Rocky's key.
+      dnf -y install --setopt=localpkg_gpgcheck=1 "$(_readline_url_for "$distro")"
       # shellcheck disable=SC2086
       dnf -y install --nobest $deps
       ;;
@@ -106,6 +107,7 @@ _install_distro_packages() {
       dnf -y update
       # shellcheck disable=SC2086
       dnf -y install $deps
+      bash "$(dirname "${BASH_SOURCE[0]}")/openssl_floor.sh" -check "$distro"
       ;;
   esac
 }

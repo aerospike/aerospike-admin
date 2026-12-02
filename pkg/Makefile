@@ -70,9 +70,10 @@ DEB_ARCH = $(patsubst noarch,all,$(patsubst aarch64,arm64,$(patsubst x86_64,amd6
 RPM_ARCH = $(patsubst arm64,aarch64,$(ARCH))
 # The oldest OpenSSL each distro's bundle may import symbols from, which is the
 # OpenSSL of the image the workflows build it in; scripts read these through
-# openssl_floor.sh. amzn2023 stays on 3.0: an AL2023 host installs only its own
-# release's OpenSSL, and releases before 2023.7.20250331 ship 3.0.8. Keep the
-# 1: epoch below: without it any 1:3.x openssl-libs satisfies the version.
+# openssl_floor.sh. amzn2023 stays on 3.0 because an AL2023 host installs only
+# its own release's OpenSSL, and releases before 2023.7.20250331 ship 3.0.8.
+# Keep the 1: epoch in RPM_OPENSSL_DEPENDS, because without it any 1:3.x
+# openssl-libs satisfies the version.
 OPENSSL_FLOOR_el9 = 3.2.2
 OPENSSL_FLOOR_el10 = 3.2.2
 OPENSSL_FLOOR_amzn2023 = 3.0.8

@@ -55,23 +55,23 @@ function assert_system_openssl() {
 		fi
 	fi
 
-	case "$ENV_DISTRO" in
-	el9 | el10 | amzn2023)
+	# Every rpm built against the host's OpenSSL needs a floor; openssl_floor.sh
+	# fails the build for a distro that has none.
+	if [[ "$ENV_DISTRO" == el* || "$ENV_DISTRO" == amzn* ]] && builds_cryptography_from_source "$ENV_DISTRO"; then
 		if ! command -v objdump >/dev/null; then
 			echo "objdump (binutils) is needed to read the OpenSSL symbol versions the bundle imports" >&2
 			return 1
 		fi
 		local floor floor_minor above_floor
-		floor="$("$GIT_DIR/.github/bin/openssl_floor.sh" "$ENV_DISTRO")"
-		floor_minor="$("$GIT_DIR/.github/bin/openssl_floor.sh" -minor "$ENV_DISTRO")"
+		floor="$("$GIT_DIR/.github/bin/openssl_floor.sh" "$ENV_DISTRO")" || return 1
+		floor_minor="$("$GIT_DIR/.github/bin/openssl_floor.sh" -minor "$ENV_DISTRO")" || return 1
 		above_floor=$({ find "$bundle" -name '*.so*' -type f -exec objdump -T {} + 2>/dev/null || true; } |
 			{ grep -oE 'OPENSSL_3\.[0-9]+' || true; } | sort -u | awk -F. -v floor="$floor_minor" '$2 > floor' | tr '\n' ' ')
 		if [ -n "$above_floor" ]; then
 			echo "the bundle needs OpenSSL symbols above 3.$floor_minor ($above_floor), but the $ENV_DISTRO rpm requires only openssl-libs >= 1:$floor. Build against OpenSSL 3.$floor_minor (install_deps holds el9 and el10 at their UBI base image's OpenSSL; amzn2023 builds in an AL2023 release that ships it), or raise OPENSSL_FLOOR_$ENV_DISTRO in pkg/Makefile" >&2
 			fail=1
 		fi
-		;;
-	esac
+	fi
 
 	if [ "$fail" -eq 0 ]; then
 		echo "assert_system_openssl: asadm loads the host's OpenSSL"
@@ -81,7 +81,7 @@ function assert_system_openssl() {
 
 # Runs before `make`, whose pipenv install then finds the locked version present.
 # No build isolation: pip would fetch the build tools unpinned, so they come
-# hash-checked from Pipfile.lock, and maturin from the venv's bin on PATH.
+# hash-checked from Pipfile.lock, with maturin (venv) and cargo on PATH.
 # --force-reinstall replaces a PyPI wheel an earlier build left in the venv.
 function install_cryptography_from_source() {
 	pipenv --venv >/dev/null 2>&1 || pipenv --python 3.12
@@ -90,7 +90,7 @@ function install_cryptography_from_source() {
 	python3 -I "$lock_reqs" "$GIT_DIR/Pipfile.lock" maturin setuptools cffi pycparser >"$reqs"
 	pipenv run python -m pip install --no-deps --require-hashes -r "$reqs"
 	python3 -I "$lock_reqs" "$GIT_DIR/Pipfile.lock" cryptography >"$reqs"
-	PATH="$(pipenv --venv)/bin:$PATH" pipenv run python -m pip install --no-deps --require-hashes \
+	PATH="$(pipenv --venv)/bin:$HOME/.cargo/bin:$PATH" pipenv run python -m pip install --no-deps --require-hashes \
 		--no-build-isolation --no-binary cryptography --force-reinstall -r "$reqs"
 	rm -f "$reqs"
 }
@@ -109,9 +109,6 @@ function build_packages() {
 
 	# shellcheck source=.github/bin/install_deps.sh
 	source "$GIT_DIR/.github/bin/install_deps.sh"
-	if builds_cryptography_from_source "$ENV_DISTRO"; then
-		export PATH="$PATH:$HOME/.cargo/bin"
-	fi
 
 	# Source of truth for the version, in precedence order:
 	#   1. $PKG_VERSION env (CI sets this from VERSION file)

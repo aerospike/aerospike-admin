@@ -238,8 +238,8 @@ jobs:
           - ubuntu24.04
           - ubuntu26.04
     runs-on: ${{ matrix.host }}
-    # amzn2023: the last AL2023 release on OpenSSL 3.0, OPENSSL_FLOOR_amzn2023 in
-    # pkg/Makefile. An AL2023 host installs only its own release's OpenSSL.
+    # amzn2023 builds and tests on 2023.6, the last AL2023 release on OpenSSL
+    # 3.0, to match OPENSSL_FLOOR_amzn2023 in pkg/Makefile, which says why.
     container: >-
       ${{ matrix.distro == 'el8' && 'redhat/ubi8:8.10' ||
         matrix.distro == 'el9' && 'redhat/ubi9:9.6' ||
@@ -597,8 +597,8 @@ jobs:
           - ubuntu24.04
           - ubuntu26.04
     runs-on: ${{ matrix.host }}
-    # amzn2023: the last AL2023 release on OpenSSL 3.0, OPENSSL_FLOOR_amzn2023 in
-    # pkg/Makefile. An AL2023 host installs only its own release's OpenSSL.
+    # amzn2023 builds and tests on 2023.6, the last AL2023 release on OpenSSL
+    # 3.0, to match OPENSSL_FLOOR_amzn2023 in pkg/Makefile, which says why.
     container: >-
       ${{ matrix.distro == 'el8' && 'redhat/ubi8:8.10' ||
         matrix.distro == 'el9' && 'redhat/ubi9:9.6' ||
@@ -651,6 +651,9 @@ jobs:
           case "${{ matrix.distro }}" in
             el9|el10) dnf -y install binutils ;;
             el*|amzn*) dnf -y install openssl binutils ;;
+          esac
+          case "${{ matrix.distro }}" in
+            amzn2023) bash .github/bin/openssl_floor.sh -check "${{ matrix.distro }}" ;;
           esac
 
       - name: Download signed artifacts
