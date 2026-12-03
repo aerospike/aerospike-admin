@@ -68,6 +68,12 @@ host_enforces_fips_mode() {
 		! OPENSSL_FORCE_FIPS_MODE=1 openssl md5 /dev/null >/dev/null 2>&1
 }
 
+# rpm_files_failing_fips_verify: the installed rpm's files, other than config
+# files, whose digest rpm cannot verify or match with OpenSSL in FIPS mode.
+rpm_files_failing_fips_verify() {
+	OPENSSL_FORCE_FIPS_MODE=1 rpm -V aerospike-asadm | awk 'substr($0, 3, 1) ~ /[?5]/ && $2 != "c"' || true
+}
+
 # write_ticker_log <dir>: two server log lines that differ only in timestamp,
 # which `grep -u` collapses into one through the log analyzer's MD5.
 write_ticker_log() {

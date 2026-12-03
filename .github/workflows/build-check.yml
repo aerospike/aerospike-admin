@@ -194,6 +194,21 @@ jobs:
           echo "Installer build succeeded:"
           find pkg/target -maxdepth 2 -name "*.${{ matrix.pkg }}" -type f
 
+      # rpm on a FIPS host cannot compute MD5, fpm's default, and fails the
+      # install with "cpio: Digest mismatch". 8 is rpm's code for SHA-256.
+      - name: Verify the .rpm's file digests are SHA-256
+        if: matrix.pkg == 'rpm'
+        run: |
+          set -euo pipefail
+          find pkg/target -maxdepth 2 -name '*.rpm' -type f | while read -r pkg; do
+            algo=$(rpm -qp --nosignature --qf '%{FILEDIGESTALGO}' "$pkg")
+            if [[ "$algo" != 8 ]]; then
+              echo "::error::$pkg has file digest algorithm '$algo', not SHA-256 (8), so it will not install on a FIPS host." >&2
+              exit 1
+            fi
+            echo "$pkg: SHA-256 file digests"
+          done
+
   # docker/docker-entrypoint.sh is the tools image's entrypoint. The release
   # workflow's docker smoke test is the only other thing that executes it, and
   # that is workflow_dispatch-only, so unit-test it here against a fixture on

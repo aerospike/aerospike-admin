@@ -106,9 +106,12 @@ deb: prep
 		--after-upgrade $(PKG_DIR)/postinst.sh \
 		--package $(TARGET_DIR)/$(NAME)_$(PKG_VERSION)-$(DEB_ITERATION)_$(DEB_ARCH).deb
 
+# fpm's default MD5 file digests fail to install on a FIPS host, where rpm
+# reports "cpio: Digest mismatch" because it cannot compute MD5.
 .PHONY: rpm
 rpm: prep
 	fpm --force \
+		--rpm-digest sha256 \
 		--rpm-rpmbuild-define '_build_id_links none' \
 		--exclude 'usr/lib/.build-id/*' \
 		--exclude 'usr/lib64/*' \

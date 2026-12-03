@@ -100,6 +100,16 @@ require_host_fips_mode() {
   }
 }
 
+@test "the rpm's files verify when the host's OpenSSL is in FIPS mode" {
+  require_host_fips_mode
+  [ "$(installed_package_kind)" = rpm ] || skip "asadm was not installed from an rpm"
+
+  # rpm -V checks the same file digests an install does; MD5 fails both.
+  run rpm_files_failing_fips_verify
+  echo "$output"
+  [ -z "$output" ]
+}
+
 @test "asadm and asinfo start when the host's OpenSSL is in FIPS mode" {
   require_host_fips_mode
   local expected

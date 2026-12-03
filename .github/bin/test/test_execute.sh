@@ -59,6 +59,15 @@ el9 | el10 | amzn2023)
 		echo "error: the host OpenSSL does not enforce FIPS mode under OPENSSL_FORCE_FIPS_MODE=1" >&2
 		exit 1
 	fi
+	if [ "$(installed_package_kind)" = rpm ]; then
+		unverifiable="$(rpm_files_failing_fips_verify)"
+		if [ -n "$unverifiable" ]; then
+			echo "error: rpm cannot verify these files with the host OpenSSL in FIPS mode, so the rpm will not install on a FIPS host:" >&2
+			echo "$unverifiable" >&2
+			exit 1
+		fi
+		echo "the rpm's files verify with the host OpenSSL in FIPS mode"
+	fi
 	for tool in asadm asinfo; do
 		out="$(OPENSSL_FORCE_FIPS_MODE=1 "$tool" --version 2>&1)"
 		assert_version_output "$out" "$expected"
