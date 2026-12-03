@@ -68,6 +68,18 @@ ARCH = $(shell uname -m)
 # reports arm64 -- the dpkg spelling, but not rpm's.
 DEB_ARCH = $(patsubst noarch,all,$(patsubst aarch64,arm64,$(patsubst x86_64,amd64,$(ARCH))))
 RPM_ARCH = $(patsubst arm64,aarch64,$(ARCH))
+# The oldest OpenSSL each distro's bundle may import symbols from, which is the
+# OpenSSL of the image the workflows build it in; scripts read these through
+# openssl_floor.sh. amzn2023 stays on 3.0 because an AL2023 host installs only
+# its own release's OpenSSL, and releases before 2023.7.20250331 ship 3.0.8.
+# Keep the 1: epoch in RPM_OPENSSL_DEPENDS, because without it any 1:3.x
+# openssl-libs satisfies the version.
+OPENSSL_FLOOR_el9 = 3.2.2
+OPENSSL_FLOOR_el10 = 3.2.2
+OPENSSL_FLOOR_amzn2023 = 3.0.8
+RPM_OPENSSL_DEPENDS = $(if $(OPENSSL_FLOOR_$(BUILD_DISTRO)),openssl-libs >= 1:$(OPENSSL_FLOOR_$(BUILD_DISTRO)),openssl-libs)
+# Focal's Python links libssl.so.1.1, and it has no libssl3.
+DEB_OPENSSL_DEPENDS = $(if $(filter ubuntu20 ubuntu20.04,$(BUILD_DISTRO)),libssl1.1,libssl3 | libssl3t64)
 
 
 .PHONY: all
@@ -85,6 +97,7 @@ deb: prep
 		--version $(PKG_VERSION) \
 		--iteration $(DEB_ITERATION) \
 		--maintainer $(MAINTAINER) \
+		--depends "$(DEB_OPENSSL_DEPENDS)" \
 		--description $(DESCRIPTION) \
 		--license $(LICENSE) \
 		--url $(URL) \
@@ -93,9 +106,12 @@ deb: prep
 		--after-upgrade $(PKG_DIR)/postinst.sh \
 		--package $(TARGET_DIR)/$(NAME)_$(PKG_VERSION)-$(DEB_ITERATION)_$(DEB_ARCH).deb
 
+# fpm's default MD5 file digests fail to install on a FIPS host, where rpm
+# reports "cpio: Digest mismatch" because it cannot compute MD5.
 .PHONY: rpm
 rpm: prep
 	fpm --force \
+		--rpm-digest sha256 \
 		--rpm-rpmbuild-define '_build_id_links none' \
 		--exclude 'usr/lib/.build-id/*' \
 		--exclude 'usr/lib64/*' \
@@ -107,6 +123,7 @@ rpm: prep
 		--version $(RPM_VERSION) \
 		--iteration $(ITERATION) \
 		--maintainer $(MAINTAINER) \
+		--depends "$(RPM_OPENSSL_DEPENDS)" \
 		--description $(DESCRIPTION) \
 		--license $(LICENSE) \
 		--url $(URL) \

@@ -67,6 +67,11 @@ jobs:
       - name: Test the macOS build guards
         run: bats .github/bin/test/check_crypto_static_openssl.bats .github/bin/test/check_min_os.bats .github/bin/test/macos_min_version.bats
 
+      # objdump and rpm are stubbed, so the floor guards' failure paths run here
+      # rather than only in a full package build.
+      - name: Test the rpm OpenSSL floor guards
+        run: bats .github/bin/test/openssl_floor.bats .github/bin/test/assert_system_openssl.bats
+
       # The .deb/.rpm legs below only count that a package appeared; nothing
       # asserts the NAME. Assert it here, where the expected name is derived
       # from the same script pkg/Makefile uses, so the two cannot drift.
@@ -139,6 +144,10 @@ jobs:
               apt-get update
               apt-get install -y --no-install-recommends git ca-certificates
               ;;
+            el9|el10)
+              # hold_el_openssl.sh, which runs after checkout, expects the base image's OpenSSL.
+              dnf -y install --exclude='openssl*' --nobest git ca-certificates
+              ;;
             el*|amzn*)
               dnf -y install git ca-certificates
               ;;
@@ -184,6 +193,21 @@ jobs:
           fi
           echo "Installer build succeeded:"
           find pkg/target -maxdepth 2 -name "*.${{ matrix.pkg }}" -type f
+
+      # rpm on a FIPS host cannot compute MD5, fpm's default, and fails the
+      # install with "cpio: Digest mismatch". 8 is rpm's code for SHA-256.
+      - name: Verify the .rpm's file digests are SHA-256
+        if: matrix.pkg == 'rpm'
+        run: |
+          set -euo pipefail
+          find pkg/target -maxdepth 2 -name '*.rpm' -type f | while read -r pkg; do
+            algo=$(rpm -qp --nosignature --qf '%{FILEDIGESTALGO}' "$pkg")
+            if [[ "$algo" != 8 ]]; then
+              echo "::error::$pkg has file digest algorithm '$algo', not SHA-256 (8), so it will not install on a FIPS host." >&2
+              exit 1
+            fi
+            echo "$pkg: SHA-256 file digests"
+          done
 
   # docker/docker-entrypoint.sh is the tools image's entrypoint. The release
   # workflow's docker smoke test is the only other thing that executes it, and
