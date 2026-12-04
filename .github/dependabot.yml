@@ -19,3 +19,8 @@ updates:
     directory: /docker
     schedule:
       interval: weekly
+
+  - package-ecosystem: docker
+    directory: /test/e2e/fips
+    schedule:
+      interval: weekly

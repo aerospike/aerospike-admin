@@ -1,6 +1,6 @@
 # asadm from the working tree on RHEL 9, with cryptography built against the
 # host's OpenSSL, so OPENSSL_FORCE_FIPS_MODE=1 reaches every crypto path asadm uses.
-FROM redhat/ubi9:9.6
+FROM redhat/ubi9:9.6@sha256:dec374e05cc13ebbc0975c9f521f3db6942d27f8ccdf06b180160490eef8bdbc
 
 COPY install_rust.sh /tmp/install_rust.sh
 RUN dnf -y install python3.12 python3.12-pip python3.12-devel gcc libffi-devel \
