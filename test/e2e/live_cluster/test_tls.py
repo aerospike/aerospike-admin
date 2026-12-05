@@ -20,7 +20,7 @@ import unittest
 
 from test.e2e import util as test_util, lib
 
-TLS_1_3_SERVER_TAG = "8.2.2.0-25_20261205T044316Z"
+TLS_1_3_SERVER_TAG = "8.2.1.0-80_20261205T044123Z"
 
 
 def run_asinfo(ca, extra_args: str) -> test_util.CompletedProcess:
