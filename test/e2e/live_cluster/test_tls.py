@@ -20,6 +20,15 @@ import unittest
 
 from test.e2e import util as test_util, lib
 
+TLS_1_3_SERVER_TAG = "8.2.2.0-25_20261205T044316Z"
+
+
+def run_asinfo(ca, extra_args: str) -> test_util.CompletedProcess:
+    return test_util.run_asinfo(
+        f"-h {lib.SERVER_IP} -p {lib.TLS_PORT} -t localhost --tls-enable"
+        f" --tls-cafile {ca} -U admin -P admin {extra_args} -v build"
+    )
+
 
 class TestTLS(unittest.TestCase):
     """
@@ -130,6 +139,50 @@ class TestTLS(unittest.TestCase):
         cp = self._run('--tls-cipher-suite "AES256-SHA256"')
         self.assertEqual(cp.returncode, 0, cp.stderr)
         self.assertIn("Network Information", cp.stdout)
+
+    def test_asinfo_default_reaches_a_server_without_tls_1_3(self):
+        """TOOLS-4721"""
+        cp = run_asinfo(self.ca, "")
+
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertIn(lib.server_build(), cp.stdout)
+
+    def test_tls_protocols_in_the_server_form(self):
+        """TOOLS-4721: commas and any case, as the server's protocols takes."""
+        for protocols in ("TLSv1.2,+TLSv1.3", "tlsv1.2", "all"):
+            with self.subTest(protocols=protocols):
+                cp = self._run(f'--tls-protocols "{protocols}"')
+
+                self.assertEqual(cp.returncode, 0, cp.stderr)
+                self.assertIn("Network Information", cp.stdout)
+
+    def test_tlsv1_3_is_refused_by_a_server_without_it(self):
+        """TOOLS-4721"""
+        cp = self._run("--tls-protocols TLSv1.3")
+
+        self.assertNotIn("Network Information", cp.stdout)
+        self.assertIn(
+            f"WARNING: {self.host} is Offline: TLS handshake failed: ", cp.stderr
+        )
+        self.assertIn("protocol version", cp.stderr)
+
+        cp = run_asinfo(self.ca, "--tls-protocols TLSv1.3")
+
+        self.assertEqual(cp.returncode, 1, cp.stderr)
+        self.assertIn("TLS handshake failed: ", cp.stderr)
+        self.assertIn("protocol version", cp.stderr)
+
+    def test_tlsv1_3_above_a_gap_is_refused(self):
+        """TOOLS-4721: as the server refuses it."""
+        cp = self._run('--tls-protocols "TLSv1.1 TLSv1.3"')
+
+        self.assertEqual(cp.returncode, 1, cp.stderr)
+        self.assertIn(
+            "ERROR: SSLContext creation Exception: --tls-protocols 'TLSv1.1 TLSv1.3'"
+            " allows TLSv1.3 and an older version but not TLSv1.2 between them -"
+            " add TLSv1.2 or remove the older version",
+            cp.stderr,
+        )
 
     # ── Negative tests ───────────────────────────────────────────────────
 
@@ -384,6 +437,78 @@ class TestTLS(unittest.TestCase):
                 self.assertEqual(cp.returncode, 0, cp.stderr)
                 self.assertIn(lib.server_build(), cp.stdout)
                 self.assertEqual(cp.stderr, "")
+
+
+class TestTLS13(unittest.TestCase):
+    """TOOLS-4721: R18 of the TLS 1.3 product specification. The node's tls block
+    allows only TLSv1.3."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(lib.absolute_path("aerospike_tls.conf")) as f:
+            template = f.read()
+
+        ca_file = "ca-file ${certs_directory}/ca.pem\n"
+
+        if template.count(ca_file) != 1:
+            raise AssertionError("aerospike_tls.conf no longer has one tls ca-file")
+
+        lib.start(
+            num_nodes=1,
+            docker_tag=TLS_1_3_SERVER_TAG,
+            template_file="aerospike_tls.conf",
+            template_content=template.replace(
+                ca_file, ca_file + "\t\tprotocols TLSv1.3\n"
+            ),
+        )
+        cls.host = f"{lib.SERVER_IP}:{lib.TLS_PORT}"
+        cls.ca = os.path.join(lib.CERTS_DIR, "ca.pem")
+        cls.build = lib.server_build()
+
+    @classmethod
+    def tearDownClass(cls):
+        lib.stop()
+        lib.cleanup_tls_certs()
+
+    def _run(self, extra_args: str) -> test_util.CompletedProcess:
+        return test_util.run_asadm(
+            f"-h {self.host} --tls-enable --tls-name localhost --tls-cafile {self.ca}"
+            f" {extra_args} -Uadmin -Padmin -e 'info network'",
+            strip_header=False,
+        )
+
+    def test_connects_over_tls_1_3(self):
+        for args in (
+            "",
+            "--tls-protocols TLSv1.3",
+            "--tls-protocols all",
+            '--tls-protocols "TLSv1.2,+TLSv1.3"',
+        ):
+            with self.subTest(args=args):
+                cp = self._run(args)
+
+                self.assertEqual(cp.returncode, 0, cp.stderr)
+                self.assertIn("Network Information", cp.stdout)
+
+                cp = run_asinfo(self.ca, args)
+
+                self.assertEqual(cp.returncode, 0, cp.stderr)
+                self.assertIn(self.build, cp.stdout)
+
+    def test_tlsv1_2_is_refused(self):
+        cp = self._run("--tls-protocols TLSv1.2")
+
+        self.assertNotIn("Network Information", cp.stdout)
+        self.assertIn(
+            f"WARNING: {self.host} is Offline: TLS handshake failed: ", cp.stderr
+        )
+        self.assertIn("protocol version", cp.stderr)
+
+        cp = run_asinfo(self.ca, "--tls-protocols TLSv1.2")
+
+        self.assertEqual(cp.returncode, 1, cp.stderr)
+        self.assertIn("TLS handshake failed: ", cp.stderr)
+        self.assertIn("protocol version", cp.stderr)
 
 
 class TestPKI(unittest.TestCase):

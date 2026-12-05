@@ -14,6 +14,7 @@
 
 import os
 from os import path
+import re
 import warnings
 
 from . import ssl_util
@@ -31,6 +32,9 @@ except ImportError:
 
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+ALL_PROTOCOLS = ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"]
+DEFAULT_PROTOCOLS = "TLSv1.2 +TLSv1.3"
 
 
 class SSLContext(object):
@@ -213,63 +217,57 @@ class SSLContext(object):
         return ok
 
     def _parse_protocols(self, protocols):
-        all_protocols = ["TLSv1", "TLSv1.1", "TLSv1.2"]
+        spec = protocols or DEFAULT_PROTOCOLS
+        names = {proto.lower(): proto for proto in ALL_PROTOCOLS}
         protocols_to_enable = set()
         method = None
 
-        if not protocols:
-            try:
-                method = SSL.TLSv1_2_METHOD
-                protocols_to_enable.add("TLSv1.2")
-            except AttributeError:
-                method = SSL.TLSv1_METHOD
-                protocols_to_enable.add("TLSv1")
-        else:
-            protocols = protocols.split()
-            for proto in protocols:
-                try:
-                    if proto == "TLSv1" or proto == "+TLSv1":
-                        protocols_to_enable.add("TLSv1")
-                    elif proto == "-TLSv1":
-                        protocols_to_enable.remove("TLSv1")
+        for entry in re.split(r"[\s,]+", spec.strip()):
+            if not entry:
+                continue
 
-                    elif proto == "TLSv1.1" or proto == "+TLSv1.1":
-                        protocols_to_enable.add("TLSv1.1")
-                    elif proto == "-TLSv1.1":
-                        protocols_to_enable.remove("TLSv1.1")
+            remove = entry[0] == "-"
+            name = (entry[1:] if entry[0] in "+-" else entry).lower()
 
-                    elif proto == "TLSv1.2" or proto == "+TLSv1.2":
-                        protocols_to_enable.add("TLSv1.2")
-                    elif proto == "-TLSv1.2":
-                        protocols_to_enable.remove("TLSv1.2")
+            if name == "all":
+                selected = set(ALL_PROTOCOLS)
+            elif name in names:
+                selected = {names[name]}
+            elif name == "sslv2":
+                if remove:
+                    continue
+                raise Exception("Protocol SSLv2 not supported (RFC 6176)")
+            elif name == "sslv3":
+                if remove:
+                    continue
+                raise Exception("Protocol SSLv3 not supported")
+            else:
+                raise Exception("Wrong protocol entry %s" % (str(entry)))
 
-                    elif proto == "all" or proto == "+all":
-                        protocols_to_enable.update(all_protocols)
-                    elif proto == "-all":
-                        protocols_to_enable.clear()
-
-                    elif proto == "SSLv2" or proto == "+SSLv2":
-                        raise Exception("Protocol SSLv2 not supported (RFC 6176)")
-                    elif proto == "-SSLv2":
-                        continue
-
-                    elif proto == "SSLv3" or proto == "+SSLv3":
-                        raise Exception("Protocol SSLv3 not supported")
-                    elif proto == "-SSLv3":
-                        continue
-
-                    else:
-                        raise Exception("Wrong protocol entry %s" % (str(proto)))
-
-                except KeyError:
-                    pass
+            if remove:
+                protocols_to_enable -= selected
+            else:
+                protocols_to_enable |= selected
 
         if not protocols_to_enable:
             raise Exception("Wrong protocol entries")
 
+        if "TLSv1.3" in protocols_to_enable:
+            # OpenSSL offers only the lowest unbroken run; the server refuses this too.
+            older = False
+            for proto in ALL_PROTOCOLS[:-1]:
+                if proto in protocols_to_enable:
+                    older = True
+                elif older:
+                    raise Exception(
+                        "--tls-protocols '%s' allows TLSv1.3 and an older version"
+                        " but not %s between them - add %s or remove the older"
+                        " version" % (spec, proto, proto)
+                    )
+
         protocols_to_enable = list(protocols_to_enable)
 
-        if len(protocols_to_enable) > 1:
+        if len(protocols_to_enable) > 1 or protocols_to_enable[0] == "TLSv1.3":
             method = SSL.SSLv23_METHOD
         else:
             if protocols_to_enable[0] == "TLSv1":
@@ -291,7 +289,9 @@ class SSLContext(object):
                         "No support to protocol TLSv1.2. Wrong OpenSSL or Python version. Please use PyOpenSSL >= 0.15."
                     )
 
-        protocols_to_disable = list(set(all_protocols) - set(protocols_to_enable))
+        protocols_to_disable = [
+            proto for proto in ALL_PROTOCOLS if proto not in protocols_to_enable
+        ]
 
         return method, protocols_to_disable
 
@@ -316,6 +316,8 @@ class SSLContext(object):
                     ctx.set_options(SSL.OP_NO_TLSv1_1)
                 elif proto == "TLSv1.2":
                     ctx.set_options(SSL.OP_NO_TLSv1_2)
+                elif proto == "TLSv1.3":
+                    ctx.set_options(SSL.OP_NO_TLSv1_3)
             except AttributeError:
                 pass
         return ctx

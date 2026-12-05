@@ -77,6 +77,21 @@ KEYFILE_PASSWORD_HELP = (
     )
     + "\n"
 )
+TLS_PROTOCOLS_HELP = (
+    " --tls-protocols=TLS_PROTOCOLS"
+    + HELP_INDENT
+    + HELP_INDENT.join(
+        [
+            "Set the TLS protocol selection criteria. This format",
+            "is the same as Apache's SSLProtocol documented at http",
+            "s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl",
+            "protocol . Commas may also separate entries, as in the",
+            "server's protocols setting. 'all' means TLSv1 to TLSv1.3.",
+            "Default: 'TLSv1.2 +TLSv1.3'",
+        ]
+    )
+    + "\n"
+)
 SECRET_AGENT_HELP = "\n".join(
     [
         "[secret-agent]",
@@ -2123,6 +2138,13 @@ class PasswordHelpTest(unittest.TestCase):
             conf.print_config_help()
 
         self.assertIn(KEYFILE_PASSWORD_HELP, out.getvalue())
+
+    def test_help_tls_protocols_block(self):
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            conf.print_config_help()
+
+        self.assertIn(TLS_PROTOCOLS_HELP, out.getvalue())
 
     def test_help_secret_agent_block(self):
         out = io.StringIO()
