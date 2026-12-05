@@ -69,9 +69,9 @@ Configuration File Allowed Options
                       Set the TLS protocol selection criteria. This format
                       is the same as Apache's SSLProtocol documented at http
                       s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl
-                      protocol . If not specified the asinfo will use '-all
-                      +TLSv1.2' if has support for TLSv1.2,otherwise it will
-                      be '-all +TLSv1'.
+                      protocol . Commas may also separate entries, as in the
+                      server's protocols setting. 'all' means TLSv1 to TLSv1.3.
+                      Default: 'TLSv1.2 +TLSv1.3'
  --tls-cipher-suite=TLS_CIPHER_SUITE
                       Set the TLS cipher selection criteria. The format is
                       the same as Open_sSL's Cipher List Format documented

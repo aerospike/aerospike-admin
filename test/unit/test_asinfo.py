@@ -25,7 +25,11 @@ import unittest
 
 from lib.secret_agent.testing import FakeSecretAgent
 from test.unit.secret_agent import pki
-from test.unit.utils.test_conf import KEYFILE_PASSWORD_HELP, SECRET_AGENT_HELP
+from test.unit.utils.test_conf import (
+    KEYFILE_PASSWORD_HELP,
+    SECRET_AGENT_HELP,
+    TLS_PROTOCOLS_HELP,
+)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 ASINFO = os.path.join(ROOT, "asinfo", "asinfo.py")
@@ -498,6 +502,9 @@ class AsinfoHelpTest(unittest.TestCase):
 
     def test_help_secret_agent_block(self):
         self.assertIn(SECRET_AGENT_HELP, self.help)
+
+    def test_help_tls_protocols_block(self):
+        self.assertIn(TLS_PROTOCOLS_HELP, self.help)
 
     def test_asinfo_txt_holds_the_help(self):
         with open(os.path.join(ROOT, "asinfo", "asinfo.txt")) as f:
