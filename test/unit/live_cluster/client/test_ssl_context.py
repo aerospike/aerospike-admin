@@ -726,6 +726,12 @@ class TestNegotiatedVersion(unittest.TestCase):
         with self.assertRaisesRegex(SSL.Error, "protocol version"):
             self._negotiate("TLSv1.3", SSL.TLS1_2_VERSION, SSL.TLS1_2_VERSION)
 
+    def test_default_refuses_tls_1_0_and_1_1_at_security_level_0(self):
+        with self.assertRaisesRegex(SSL.Error, "protocol version"):
+            self._negotiate(
+                None, SSL.TLS1_VERSION, SSL.TLS1_1_VERSION, "DEFAULT:@SECLEVEL=0"
+            )
+
     def test_all_reaches_a_tls_1_0_server_at_security_level_0(self):
         self.assertEqual(
             self._negotiate(
