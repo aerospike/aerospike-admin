@@ -220,6 +220,7 @@ class SSLContext(object):
         spec = protocols or DEFAULT_PROTOCOLS
         names = {proto.lower(): proto for proto in ALL_PROTOCOLS}
         protocols_to_enable = set()
+        tlsv1_3_named = False
         method = None
 
         for entry in re.split(r"[\s,]+", spec.strip()):
@@ -248,12 +249,12 @@ class SSLContext(object):
                 protocols_to_enable -= selected
             else:
                 protocols_to_enable |= selected
+                tlsv1_3_named = tlsv1_3_named or name == "tlsv1.3"
 
         if not protocols_to_enable:
             raise Exception("Wrong protocol entries")
 
-        if "TLSv1.3" in protocols_to_enable:
-            # OpenSSL offers only the lowest unbroken run; the server refuses this too.
+        if tlsv1_3_named and "TLSv1.3" in protocols_to_enable:
             older = False
             for proto in ALL_PROTOCOLS[:-1]:
                 if proto in protocols_to_enable:

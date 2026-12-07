@@ -471,7 +471,7 @@ class TestParseProtocols(unittest.TestCase):
             ("TLSv1 TLSv1.3", "TLSv1.1"),
             ("TLSv1.1 TLSv1.3", "TLSv1.2"),
             ("TLSv1 TLSv1.2 TLSv1.3", "TLSv1.1"),
-            ("all -TLSv1.2", "TLSv1.2"),
+            ("all -TLSv1.2 +TLSv1.3", "TLSv1.2"),
             ("tlsv1.1,+tlsv1.3", "TLSv1.2"),
         ):
             with self.subTest(protocols=protocols):
@@ -483,6 +483,20 @@ class TestParseProtocols(unittest.TestCase):
                     f"--tls-protocols '{protocols}' allows TLSv1.3 and an older"
                     f" version but not {missing} between them - add {missing} or"
                     " remove the older version",
+                )
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_all_with_a_gap_keeps_masters_options(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        for protocols, disabled in (
+            ("all -TLSv1.1", ["TLSv1.1"]),
+            ("all -TLSv1.2", ["TLSv1.2"]),
+        ):
+            with self.subTest(protocols=protocols):
+                self.assertEqual(
+                    self.ssl_ctx._parse_protocols(protocols),
+                    ("SSLv23_METHOD", disabled),
                 )
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
@@ -739,6 +753,15 @@ class TestNegotiatedVersion(unittest.TestCase):
             ),
             "TLSv1",
         )
+
+    def test_all_with_a_gap_reaches_todays_servers(self):
+        for protocols, lowest, highest, expected in (
+            ("all -TLSv1.1", SSL.TLS1_2_VERSION, SSL.TLS1_3_VERSION, "TLSv1.3"),
+            ("all -TLSv1.1", SSL.TLS1_2_VERSION, SSL.TLS1_2_VERSION, "TLSv1.2"),
+            ("all -TLSv1.2", SSL.TLS1_3_VERSION, SSL.TLS1_3_VERSION, "TLSv1.3"),
+        ):
+            with self.subTest(protocols=protocols, expected=expected):
+                self.assertEqual(self._negotiate(protocols, lowest, highest), expected)
 
     def test_tlsv1_3_is_not_offered_when_left_out(self):
         for protocols in ("TLSv1.1 TLSv1.2", "all -TLSv1.3"):
