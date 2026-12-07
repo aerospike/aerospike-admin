@@ -55,8 +55,15 @@ def run(commands, *flags):
     )
 
 
+VOLATILE_SUMMARY_ROWS = ("License Usage", "System Memory")
+
+
 def without_volatile_lines(stdout):
-    return [line for line in stdout.splitlines() if "License Usage" not in line]
+    return [
+        line
+        for line in stdout.splitlines()
+        if not any(row in line for row in VOLATILE_SUMMARY_ROWS)
+    ]
 
 
 class CollectTests(unittest.TestCase):
