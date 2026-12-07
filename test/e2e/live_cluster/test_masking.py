@@ -11,8 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Masking rules by AEL path (TOOLS-3973) against the 8.2.1 RC1 build, which has
-AER-6982. 8.2.1 is not released yet, so the classes pin the RC1 image."""
+"""Masking rules by AEL path (TOOLS-3973) against the 8.2.1 build, which has
+AER-6982. 8.2.1 is not released yet, so the classes pin lib.SERVER_8_2_1_TAG."""
 
 import base64
 import os
@@ -24,8 +24,8 @@ import unittest
 
 from test.e2e import lib, util
 
-SERVER_TAG = "8.2.1.0-64_20261123T174538Z"
-OLDER_SERVER_TAG = "8.2.0.0_20260918T215052Z"
+SERVER_TAG = lib.SERVER_8_2_1_TAG
+OLDER_SERVER_TAG = lib.SERVER_8_2_0_TAG
 PREFIX = "asadm_test_masking_"
 NS = lib.NAMESPACE
 COLUMNS = ("Bin", "Type", "AEL", "Function", "Default", "Enforced")
@@ -396,7 +396,7 @@ class MaskingRulesTest(unittest.TestCase):
 
 
 class MaskingMixedClusterTest(unittest.TestCase):
-    """Node 1 runs RC1, node 2 (the principal) a release without path rules."""
+    """Node 1 runs 8.2.1, node 2 (the principal) a release without path rules."""
 
     @classmethod
     def setUpClass(cls):

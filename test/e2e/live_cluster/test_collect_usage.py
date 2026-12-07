@@ -13,9 +13,9 @@
 # limitations under the License.
 """collect usage and the usage file in collectinfo bundles (TOOLS-4579).
 
-The harness server predates usage reporting, so it covers the "no usage
-reporting" path. The export itself (AER-7009, AER-7010) is in no release yet,
-so those classes pin the 8.2.1.0 RC1 image."""
+The "no usage reporting" classes pin lib.SERVER_8_2_0_TAG, which predates usage
+reporting. The export itself (AER-7009, AER-7010) is in no release yet, so the
+other classes run on lib.SERVER_8_2_1_TAG."""
 
 import base64
 import glob
@@ -113,7 +113,7 @@ def service_template(line):
 
 
 def start_usage_server(num_nodes, template_content=None, timeout=90):
-    """Starts RC1 and waits until asadm reads every node and each has a UUID."""
+    """Starts 8.2.1 and waits until asadm reads every node and each has a UUID."""
     lib.stop()
     lib.start(
         num_nodes=num_nodes,
@@ -235,16 +235,8 @@ class CollectUsageWithoutUsageReportingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         lib.stop()
-        lib.start()
+        lib.start(docker_tag=lib.SERVER_8_2_0_TAG)
         cls.connect = f"-h {lib.SERVER_IP}:{lib.PORT} -Uadmin -Padmin"
-
-        builds = server_builds(cls.connect)
-
-        if builds and all(
-            version.LooseVersion(build) >= version.LooseVersion(FIRST_VERSION)
-            for build in builds
-        ):
-            raise unittest.SkipTest("the harness server has usage reporting")
 
         cls.collect_usage = util.run_asadm(
             f"{cls.connect} -e 'collect usage --output-prefix {PREFIX}'"
@@ -524,14 +516,19 @@ class CollectUsageWithoutPrivilegesTest(unittest.TestCase):
 
 
 class CollectUsageMixedClusterTest(unittest.TestCase):
-    """Node 1 runs the harness release without usage reporting. Node 2 runs RC1
+    """Node 1 runs 8.2.0, a release without usage reporting. Node 2 runs 8.2.1
     and has the higher node-id, so it is the principal usage-export goes to."""
 
     @classmethod
     def setUpClass(cls):
         template = service_template("\tnode-id ${node_id}")
         lib.stop()
-        lib.start(num_nodes=1, template_content=template, mesh_over_bridge=True)
+        lib.start(
+            num_nodes=1,
+            docker_tag=lib.SERVER_8_2_0_TAG,
+            template_content=template,
+            mesh_over_bridge=True,
+        )
         lib.start_server(
             lib.PORT,
             2,

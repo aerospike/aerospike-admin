@@ -20,8 +20,6 @@ import unittest
 
 from test.e2e import util as test_util, lib
 
-TLS_1_3_SERVER_TAG = "8.2.1.0-80_20261205T044123Z"
-
 
 def run_asinfo(ca, extra_args: str) -> test_util.CompletedProcess:
     return test_util.run_asinfo(
@@ -455,7 +453,7 @@ class TestTLS13(unittest.TestCase):
 
         lib.start(
             num_nodes=1,
-            docker_tag=TLS_1_3_SERVER_TAG,
+            docker_tag=lib.SERVER_8_2_1_TAG,
             template_file="aerospike_tls.conf",
             template_content=template.replace(
                 ca_file, ca_file + "\t\tprotocols TLSv1.3\n"
