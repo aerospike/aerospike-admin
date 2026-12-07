@@ -53,7 +53,7 @@ IMAGE_REPO = os.environ.get(
     "artifact.aerospike.io/database-docker-test-local/aerospike-server-enterprise",
 )
 SERVER_8_2_0_TAG = "8.2.0.0_20260918T215052Z"
-SERVER_8_2_1_TAG = "8.2.1.0-80_20261205T044123Z"
+SERVER_8_2_1_TAG = "8.2.1.0-81_20261207T183748Z"
 SERVER_TAG = os.environ.get("ASADM_E2E_SERVER_TAG", SERVER_8_2_1_TAG)
 
 WORK_DIRECTORY = "work"
