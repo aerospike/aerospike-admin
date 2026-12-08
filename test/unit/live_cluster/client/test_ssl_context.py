@@ -443,8 +443,10 @@ class TestParseProtocols(unittest.TestCase):
                 self.assertEqual(method, "SSLv23_METHOD")
                 self.assertEqual(set(disabled), {"TLSv1", "TLSv1.1"})
 
-        method, _ = self.ssl_ctx._parse_protocols("-all,TLSv1.2")
-        self.assertEqual(method, "TLSv1_2_METHOD")
+        for protocols in ("-all,TLSv1.2", "TLSv1.2,", ",TLSv1.2"):
+            with self.subTest(protocols=protocols):
+                method, _ = self.ssl_ctx._parse_protocols(protocols)
+                self.assertEqual(method, "TLSv1_2_METHOD")
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
     def test_names_ignore_case_as_in_the_server(self, mock_ssl):
@@ -486,18 +488,28 @@ class TestParseProtocols(unittest.TestCase):
                 )
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
-    def test_all_with_a_gap_keeps_masters_options(self, mock_ssl):
+    def test_all_with_a_gap_is_accepted_when_tlsv1_3_is_not_named(self, mock_ssl):
         mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
 
         for protocols, disabled in (
             ("all -TLSv1.1", ["TLSv1.1"]),
             ("all -TLSv1.2", ["TLSv1.2"]),
+            ("all -TLSv1.1 +TLSv1.2", ["TLSv1.1"]),
         ):
             with self.subTest(protocols=protocols):
                 self.assertEqual(
                     self.ssl_ctx._parse_protocols(protocols),
                     ("SSLv23_METHOD", disabled),
                 )
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_a_gap_is_accepted_when_tlsv1_3_is_named_then_removed(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        self.assertEqual(
+            self.ssl_ctx._parse_protocols("TLSv1 +TLSv1.2 +TLSv1.3 -TLSv1.3"),
+            ("SSLv23_METHOD", ["TLSv1.1", "TLSv1.3"]),
+        )
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
     def test_unknown_version_raises(self, mock_ssl):
@@ -692,6 +704,10 @@ class TestNegotiatedVersion(unittest.TestCase):
             protocols=protocols,
             cipher_suite=cipher_suite,
         ).ctx
+        # Override openssl.cnf, so only SSLContext's own options pick the version.
+        client_ctx.set_min_proto_version(SSL.TLS1_VERSION)
+        if cipher_suite is None:
+            client_ctx.set_cipher_list(b"DEFAULT:@SECLEVEL=2")
 
         client_sock, server_sock = socket.socketpair()
         server = SSL.Connection(server_ctx, server_sock)
@@ -754,7 +770,7 @@ class TestNegotiatedVersion(unittest.TestCase):
             "TLSv1",
         )
 
-    def test_all_with_a_gap_reaches_todays_servers(self):
+    def test_all_with_a_gap_reaches_tls_1_2_and_1_3_servers(self):
         for protocols, lowest, highest, expected in (
             ("all -TLSv1.1", SSL.TLS1_2_VERSION, SSL.TLS1_3_VERSION, "TLSv1.3"),
             ("all -TLSv1.1", SSL.TLS1_2_VERSION, SSL.TLS1_2_VERSION, "TLSv1.2"),

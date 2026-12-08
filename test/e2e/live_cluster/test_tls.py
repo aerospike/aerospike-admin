@@ -28,10 +28,23 @@ def run_asinfo(ca, extra_args: str) -> test_util.CompletedProcess:
     )
 
 
+def tls_template(protocols):
+    with open(lib.absolute_path("aerospike_tls.conf")) as f:
+        template = f.read()
+
+    ca_file = "ca-file ${certs_directory}/ca.pem\n"
+
+    if template.count(ca_file) != 1:
+        raise AssertionError("aerospike_tls.conf no longer has one tls ca-file")
+
+    return template.replace(ca_file, ca_file + "\t\tprotocols %s\n" % protocols)
+
+
 class TestTLS(unittest.TestCase):
     """
     End-to-end tests for asadm TLS functionality exercising the ssl_context.py
-    code paths against a real TLS-enabled Aerospike Enterprise cluster.
+    code paths against a real TLS-enabled Aerospike Enterprise cluster. The
+    node's tls block allows only TLSv1.2.
     """
 
     @classmethod
@@ -39,6 +52,7 @@ class TestTLS(unittest.TestCase):
         lib.start(
             num_nodes=1,
             template_file="aerospike_tls.conf",
+            template_content=tls_template("TLSv1.2"),
         )
         cls.host = f"{lib.SERVER_IP}:{lib.TLS_PORT}"
         cls.certs = lib.CERTS_DIR
@@ -138,7 +152,7 @@ class TestTLS(unittest.TestCase):
         self.assertEqual(cp.returncode, 0, cp.stderr)
         self.assertIn("Network Information", cp.stdout)
 
-    def test_asinfo_default_reaches_a_server_without_tls_1_3(self):
+    def test_asinfo_default_reaches_a_node_that_allows_only_tls_1_2(self):
         """TOOLS-4721"""
         cp = run_asinfo(self.ca, "")
 
@@ -154,7 +168,7 @@ class TestTLS(unittest.TestCase):
                 self.assertEqual(cp.returncode, 0, cp.stderr)
                 self.assertIn("Network Information", cp.stdout)
 
-    def test_tlsv1_3_is_refused_by_a_server_without_it(self):
+    def test_tlsv1_3_is_refused_by_a_node_that_allows_only_tls_1_2(self):
         """TOOLS-4721"""
         cp = self._run("--tls-protocols TLSv1.3")
 
@@ -443,21 +457,11 @@ class TestTLS13(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with open(lib.absolute_path("aerospike_tls.conf")) as f:
-            template = f.read()
-
-        ca_file = "ca-file ${certs_directory}/ca.pem\n"
-
-        if template.count(ca_file) != 1:
-            raise AssertionError("aerospike_tls.conf no longer has one tls ca-file")
-
         lib.start(
             num_nodes=1,
             docker_tag=lib.SERVER_8_2_1_TAG,
             template_file="aerospike_tls.conf",
-            template_content=template.replace(
-                ca_file, ca_file + "\t\tprotocols TLSv1.3\n"
-            ),
+            template_content=tls_template("TLSv1.3"),
         )
         cls.host = f"{lib.SERVER_IP}:{lib.TLS_PORT}"
         cls.ca = os.path.join(lib.CERTS_DIR, "ca.pem")
