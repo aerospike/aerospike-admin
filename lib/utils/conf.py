@@ -792,14 +792,16 @@ def print_config_file_option():
         "                      s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl\n"
         "                      protocol . Commas may also separate entries, as in the\n"
         "                      server's protocols setting. 'all' means TLSv1 to TLSv1.3.\n"
-        "                      Default: 'TLSv1.2 +TLSv1.3'"
+        "                      Default: 'TLSv1.2,+TLSv1.3'"
     )
     print(
         " --tls-cipher-suite=TLS_CIPHER_SUITE\n"
         "                      Set the TLS cipher selection criteria. The format is\n"
         "                      the same as Open_sSL's Cipher List Format documented\n"
         "                      at https://www.openssl.org/docs/man1.0.1/apps/ciphers.\n"
-        "                      html"
+        "                      html\n"
+        "                      Applies to TLSv1.2 and older. Use --tls-protocols\n"
+        "                      TLSv1.2 to enforce it."
     )
     print(
         " --tls-keyfile=path   Path to the key for mutual authentication (if Aerospike\n"

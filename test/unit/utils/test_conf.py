@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 from parameterized import parameterized
 
+from lib.live_cluster.client.ssl_context import DEFAULT_PROTOCOLS
 from lib.secret_agent.testing import FakeSecretAgent, read_message
 from lib.utils import conf
 from lib.utils.constants import AuthMode
@@ -87,7 +88,22 @@ TLS_PROTOCOLS_HELP = (
             "s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl",
             "protocol . Commas may also separate entries, as in the",
             "server's protocols setting. 'all' means TLSv1 to TLSv1.3.",
-            "Default: 'TLSv1.2 +TLSv1.3'",
+            "Default: 'TLSv1.2,+TLSv1.3'",
+        ]
+    )
+    + "\n"
+)
+TLS_CIPHER_SUITE_HELP = (
+    " --tls-cipher-suite=TLS_CIPHER_SUITE"
+    + HELP_INDENT
+    + HELP_INDENT.join(
+        [
+            "Set the TLS cipher selection criteria. The format is",
+            "the same as Open_sSL's Cipher List Format documented",
+            "at https://www.openssl.org/docs/man1.0.1/apps/ciphers.",
+            "html",
+            "Applies to TLSv1.2 and older. Use --tls-protocols",
+            "TLSv1.2 to enforce it.",
         ]
     )
     + "\n"
@@ -2145,6 +2161,16 @@ class PasswordHelpTest(unittest.TestCase):
             conf.print_config_help()
 
         self.assertIn(TLS_PROTOCOLS_HELP, out.getvalue())
+
+    def test_help_states_the_default_protocols(self):
+        self.assertIn("Default: '%s'\n" % DEFAULT_PROTOCOLS, TLS_PROTOCOLS_HELP)
+
+    def test_help_tls_cipher_suite_block(self):
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            conf.print_config_help()
+
+        self.assertIn(TLS_CIPHER_SUITE_HELP, out.getvalue())
 
     def test_help_secret_agent_block(self):
         out = io.StringIO()

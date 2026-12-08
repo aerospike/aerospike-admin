@@ -28,6 +28,7 @@ from test.unit.secret_agent import pki
 from test.unit.utils.test_conf import (
     KEYFILE_PASSWORD_HELP,
     SECRET_AGENT_HELP,
+    TLS_CIPHER_SUITE_HELP,
     TLS_PROTOCOLS_HELP,
 )
 
@@ -505,6 +506,9 @@ class AsinfoHelpTest(unittest.TestCase):
 
     def test_help_tls_protocols_block(self):
         self.assertIn(TLS_PROTOCOLS_HELP, self.help)
+
+    def test_help_tls_cipher_suite_block(self):
+        self.assertIn(TLS_CIPHER_SUITE_HELP, self.help)
 
     def test_asinfo_txt_holds_the_help(self):
         with open(os.path.join(ROOT, "asinfo", "asinfo.txt")) as f:

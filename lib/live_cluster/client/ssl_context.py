@@ -34,7 +34,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 ALL_PROTOCOLS = ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"]
-DEFAULT_PROTOCOLS = "TLSv1.2 +TLSv1.3"
+DEFAULT_PROTOCOLS = "TLSv1.2,+TLSv1.3"
 
 
 class SSLContext(object):

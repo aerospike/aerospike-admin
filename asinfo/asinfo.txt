@@ -71,12 +71,14 @@ Configuration File Allowed Options
                       s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl
                       protocol . Commas may also separate entries, as in the
                       server's protocols setting. 'all' means TLSv1 to TLSv1.3.
-                      Default: 'TLSv1.2 +TLSv1.3'
+                      Default: 'TLSv1.2,+TLSv1.3'
  --tls-cipher-suite=TLS_CIPHER_SUITE
                       Set the TLS cipher selection criteria. The format is
                       the same as Open_sSL's Cipher List Format documented
                       at https://www.openssl.org/docs/man1.0.1/apps/ciphers.
                       html
+                      Applies to TLSv1.2 and older. Use --tls-protocols
+                      TLSv1.2 to enforce it.
  --tls-keyfile=TLS_KEYFILE <path>
                       Path to the key for mutual authentication (if
                       Aerospike Cluster is supporting it).
