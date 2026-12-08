@@ -423,11 +423,11 @@ for arg, val in vars(args).items():
             and (arg not in pwd_args or val != DEFAULTPASSWORD)
         ):
             # If not a default values then only pass to asadm.
-            cmd.append("--%s" % (str(arg)))
-            if val is not True:
-                # If not enable/disable argument then pass value also.
-                # Some values may have space in it, to make it correct we need quotes.
-                cmd.append("%s" % (val))
+            if val is True:
+                cmd.append("--%s" % arg)
+            else:
+                # Joined, so asadm does not read a value starting with "-" as an option.
+                cmd.append("--%s=%s" % (arg, val))
 
 # asinfo works with only single node (seed node)
 

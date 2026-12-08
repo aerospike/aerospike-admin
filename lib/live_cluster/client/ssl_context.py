@@ -261,7 +261,7 @@ class SSLContext(object):
                     older = True
                 elif older:
                     raise Exception(
-                        "--tls-protocols '%s' allows TLSv1.3 and an older version"
+                        "tls-protocols '%s' allows TLSv1.3 and an older version"
                         " but not %s between them - add %s or remove the older"
                         " version" % (spec, proto, proto)
                     )

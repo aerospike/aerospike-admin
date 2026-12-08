@@ -482,7 +482,7 @@ class TestParseProtocols(unittest.TestCase):
 
                 self.assertEqual(
                     str(ctx.exception),
-                    f"--tls-protocols '{protocols}' allows TLSv1.3 and an older"
+                    f"tls-protocols '{protocols}' allows TLSv1.3 and an older"
                     f" version but not {missing} between them - add {missing} or"
                     " remove the older version",
                 )

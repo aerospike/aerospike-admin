@@ -190,7 +190,7 @@ class TestTLS(unittest.TestCase):
 
         self.assertEqual(cp.returncode, 1, cp.stderr)
         self.assertIn(
-            "ERROR: SSLContext creation Exception: --tls-protocols 'TLSv1.1 TLSv1.3'"
+            "ERROR: SSLContext creation Exception: tls-protocols 'TLSv1.1 TLSv1.3'"
             " allows TLSv1.3 and an older version but not TLSv1.2 between them -"
             " add TLSv1.2 or remove the older version",
             cp.stderr,
@@ -568,6 +568,45 @@ class TestPKI(unittest.TestCase):
 
         self.assertEqual(cp.returncode, 0, cp.stderr)
         self.assertIn(self.build, cp.stdout)
+
+
+class TestTLS13ClientCertificate(unittest.TestCase):
+    """TOOLS-4721: over TLS 1.3 the server refuses a missing client certificate
+    with an alert on the first read, after the handshake."""
+
+    @classmethod
+    def setUpClass(cls):
+        lib.start(
+            num_nodes=1,
+            docker_tag=lib.SERVER_8_2_1_TAG,
+            template_file="aerospike_tls.conf",
+            template_content=tls_template("TLSv1.3").replace(
+                "tls-authenticate-client false", "tls-authenticate-client any"
+            ),
+        )
+        cls.host = f"{lib.SERVER_IP}:{lib.TLS_PORT}"
+        cls.ca = os.path.join(lib.CERTS_DIR, "ca.pem")
+
+    @classmethod
+    def tearDownClass(cls):
+        lib.stop()
+        lib.cleanup_tls_certs()
+
+    def test_a_missing_client_certificate_is_reported_without_a_traceback(self):
+        cp = test_util.run_asadm(
+            f"-h {self.host} --tls-enable --tls-name localhost --tls-cafile {self.ca}"
+            " -Uadmin -Padmin -e 'info network'",
+            strip_header=False,
+        )
+
+        self.assertNotIn("Network Information", cp.stdout)
+        self.assertRegex(
+            cp.stderr,
+            rf"WARNING: {re.escape(self.host)} is Offline: .*tlsv13 alert certificate"
+            " required",
+        )
+        self.assertNotIn("Fatal read error", cp.stderr)
+        self.assertNotIn("Traceback", cp.stderr)
 
 
 if __name__ == "__main__":
