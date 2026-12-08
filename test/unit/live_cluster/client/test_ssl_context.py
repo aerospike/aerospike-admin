@@ -15,7 +15,9 @@
 import datetime
 import ipaddress
 import os
+import socket
 import tempfile
+import threading
 import types
 import unittest
 import unittest.mock
@@ -377,18 +379,143 @@ class TestParseProtocols(unittest.TestCase):
         self.ssl_ctx = SSLContext.__new__(SSLContext)
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
-    def test_default_none_uses_tlsv1_2(self, mock_ssl):
-        mock_ssl.TLSv1_2_METHOD = "TLSv1_2_METHOD"
-        method, disabled = self.ssl_ctx._parse_protocols(None)
-        self.assertEqual(method, "TLSv1_2_METHOD")
-        self.assertNotIn("TLSv1.2", disabled)
+    def test_default_offers_tlsv1_2_and_tlsv1_3(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
 
-    def test_default_fallback_to_tlsv1(self):
-        fake_ssl = types.SimpleNamespace(TLSv1_METHOD="TLSv1_METHOD")
-        with patch("lib.live_cluster.client.ssl_context.SSL", new=fake_ssl):
-            method, disabled = self.ssl_ctx._parse_protocols(None)
-        self.assertEqual(method, "TLSv1_METHOD")
-        self.assertNotIn("TLSv1", disabled)
+        for protocols in (None, ""):
+            with self.subTest(protocols=protocols):
+                method, disabled = self.ssl_ctx._parse_protocols(protocols)
+
+                self.assertEqual(method, "SSLv23_METHOD")
+                self.assertEqual(set(disabled), {"TLSv1", "TLSv1.1"})
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_tlsv1_3_alone_turns_the_others_off(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        for protocols in ("TLSv1.3", "+TLSv1.3", "-all +TLSv1.3"):
+            with self.subTest(protocols=protocols):
+                method, disabled = self.ssl_ctx._parse_protocols(protocols)
+
+                self.assertEqual(method, "SSLv23_METHOD")
+                self.assertEqual(set(disabled), {"TLSv1", "TLSv1.1", "TLSv1.2"})
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_all_includes_tlsv1_3(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        method, disabled = self.ssl_ctx._parse_protocols("all -TLSv1 -TLSv1.1 -TLSv1.2")
+
+        self.assertEqual(method, "SSLv23_METHOD")
+        self.assertEqual(set(disabled), {"TLSv1", "TLSv1.1", "TLSv1.2"})
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_minus_tlsv1_3_turns_it_off(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+        mock_ssl.TLSv1_2_METHOD = "TLSv1_2_METHOD"
+
+        method, disabled = self.ssl_ctx._parse_protocols("all -TLSv1.3")
+        self.assertEqual(method, "SSLv23_METHOD")
+        self.assertEqual(disabled, ["TLSv1.3"])
+
+        method, disabled = self.ssl_ctx._parse_protocols("TLSv1.2 TLSv1.3 -TLSv1.3")
+        self.assertEqual(method, "TLSv1_2_METHOD")
+        self.assertIn("TLSv1.3", disabled)
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_older_versions_alone_turn_tlsv1_3_off(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        method, disabled = self.ssl_ctx._parse_protocols("TLSv1.1 TLSv1.2")
+
+        self.assertEqual(method, "SSLv23_METHOD")
+        self.assertEqual(set(disabled), {"TLSv1", "TLSv1.3"})
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_commas_separate_entries_as_in_the_server(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+        mock_ssl.TLSv1_2_METHOD = "TLSv1_2_METHOD"
+
+        for protocols in ("TLSv1.2,+TLSv1.3", "TLSv1.2, +TLSv1.3", "TLSv1.2 ,,TLSv1.3"):
+            with self.subTest(protocols=protocols):
+                method, disabled = self.ssl_ctx._parse_protocols(protocols)
+
+                self.assertEqual(method, "SSLv23_METHOD")
+                self.assertEqual(set(disabled), {"TLSv1", "TLSv1.1"})
+
+        for protocols in ("-all,TLSv1.2", "TLSv1.2,", ",TLSv1.2"):
+            with self.subTest(protocols=protocols):
+                method, _ = self.ssl_ctx._parse_protocols(protocols)
+                self.assertEqual(method, "TLSv1_2_METHOD")
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_names_ignore_case_as_in_the_server(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+        mock_ssl.TLSv1_2_METHOD = "TLSv1_2_METHOD"
+
+        method, disabled = self.ssl_ctx._parse_protocols("tlsv1.2 +TLSV1.3")
+        self.assertEqual(method, "SSLv23_METHOD")
+        self.assertEqual(set(disabled), {"TLSv1", "TLSv1.1"})
+
+        method, disabled = self.ssl_ctx._parse_protocols("ALL")
+        self.assertEqual(disabled, [])
+
+        method, _ = self.ssl_ctx._parse_protocols("-All TlsV1.2 -sslv3")
+        self.assertEqual(method, "TLSv1_2_METHOD")
+
+        with self.assertRaises(Exception) as ctx:
+            self.ssl_ctx._parse_protocols("sslv3")
+        self.assertIn("SSLv3 not supported", str(ctx.exception))
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_tlsv1_3_above_a_gap_raises_as_in_the_server(self, mock_ssl):
+        for protocols, missing in (
+            ("TLSv1 TLSv1.3", "TLSv1.1"),
+            ("TLSv1.1 TLSv1.3", "TLSv1.2"),
+            ("TLSv1 TLSv1.2 TLSv1.3", "TLSv1.1"),
+            ("all -TLSv1.2 +TLSv1.3", "TLSv1.2"),
+            ("tlsv1.1,+tlsv1.3", "TLSv1.2"),
+        ):
+            with self.subTest(protocols=protocols):
+                with self.assertRaises(Exception) as ctx:
+                    self.ssl_ctx._parse_protocols(protocols)
+
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"tls-protocols '{protocols}' allows TLSv1.3 and an older"
+                    f" version but not {missing} between them - add {missing} or"
+                    " remove the older version",
+                )
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_all_with_a_gap_is_accepted_when_tlsv1_3_is_not_named(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        for protocols, disabled in (
+            ("all -TLSv1.1", ["TLSv1.1"]),
+            ("all -TLSv1.2", ["TLSv1.2"]),
+            ("all -TLSv1.1 +TLSv1.2", ["TLSv1.1"]),
+        ):
+            with self.subTest(protocols=protocols):
+                self.assertEqual(
+                    self.ssl_ctx._parse_protocols(protocols),
+                    ("SSLv23_METHOD", disabled),
+                )
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_a_gap_is_accepted_when_tlsv1_3_is_named_then_removed(self, mock_ssl):
+        mock_ssl.SSLv23_METHOD = "SSLv23_METHOD"
+
+        self.assertEqual(
+            self.ssl_ctx._parse_protocols("TLSv1 +TLSv1.2 +TLSv1.3 -TLSv1.3"),
+            ("SSLv23_METHOD", ["TLSv1.1", "TLSv1.3"]),
+        )
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_unknown_version_raises(self, mock_ssl):
+        with self.assertRaises(Exception) as ctx:
+            self.ssl_ctx._parse_protocols("TLSv1.2,TLSv1.4")
+        self.assertEqual(str(ctx.exception), "Wrong protocol entry TLSv1.4")
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
     def test_single_tlsv1(self, mock_ssl):
@@ -539,12 +666,126 @@ class TestSetContextOptions(unittest.TestCase):
         mock_ctx.set_options.assert_any_call(0x10000000)
 
     @patch("lib.live_cluster.client.ssl_context.SSL")
+    def test_disables_tlsv1_3(self, mock_ssl):
+        mock_ssl.OP_NO_SSLv2 = 0x01000000
+        mock_ssl.OP_NO_SSLv3 = 0x02000000
+        mock_ssl.OP_NO_TLSv1_3 = 0x20000000
+        mock_ctx = unittest.mock.MagicMock()
+        self.ssl_ctx._set_context_options(mock_ctx, ["TLSv1.3"])
+        mock_ctx.set_options.assert_any_call(0x20000000)
+
+    @patch("lib.live_cluster.client.ssl_context.SSL")
     def test_empty_disable_list_returns_ctx(self, mock_ssl):
         mock_ssl.OP_NO_SSLv2 = 0x01000000
         mock_ssl.OP_NO_SSLv3 = 0x02000000
         mock_ctx = unittest.mock.MagicMock()
         result = self.ssl_ctx._set_context_options(mock_ctx, [])
         self.assertEqual(result, mock_ctx)
+
+
+class TestNegotiatedVersion(unittest.TestCase):
+    """R18 of the TLS 1.3 product specification, against a local server that
+    allows only the versions given."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.key, cls.cert = _generate_ca(cn="localhost")
+
+    def _negotiate(self, protocols, lowest, highest, cipher_suite=None):
+        server_ctx = SSL.Context(SSL.TLS_METHOD)
+        server_ctx.set_min_proto_version(lowest)
+        server_ctx.set_max_proto_version(highest)
+        server_ctx.set_cipher_list(b"DEFAULT:@SECLEVEL=0")
+        server_ctx.use_certificate(self.cert)
+        server_ctx.use_privatekey(self.key)
+        client_ctx = SSLContext(
+            enable_tls=True,
+            encrypt_only=True,
+            protocols=protocols,
+            cipher_suite=cipher_suite,
+        ).ctx
+        # Override openssl.cnf, so only SSLContext's own options pick the version.
+        client_ctx.set_min_proto_version(SSL.TLS1_VERSION)
+        if cipher_suite is None:
+            client_ctx.set_cipher_list(b"DEFAULT:@SECLEVEL=2")
+
+        client_sock, server_sock = socket.socketpair()
+        server = SSL.Connection(server_ctx, server_sock)
+        server.set_accept_state()
+        client = SSL.Connection(client_ctx, client_sock)
+        client.set_connect_state()
+        thread = threading.Thread(target=self._accept, args=(server,), daemon=True)
+        thread.start()
+
+        try:
+            client.do_handshake()
+            return client.get_protocol_version_name()
+        finally:
+            client_sock.close()
+            thread.join(5)
+            server_sock.close()
+
+    @staticmethod
+    def _accept(server):
+        try:
+            server.do_handshake()
+        except (SSL.Error, OSError):
+            pass
+
+    def test_tls_1_3_server(self):
+        for protocols in (None, "TLSv1.3", "all", "TLSv1.2,+TLSv1.3"):
+            with self.subTest(protocols=protocols):
+                self.assertEqual(
+                    self._negotiate(protocols, SSL.TLS1_3_VERSION, SSL.TLS1_3_VERSION),
+                    "TLSv1.3",
+                )
+
+    def test_tls_1_3_server_refuses_tlsv1_2(self):
+        with self.assertRaisesRegex(SSL.Error, "protocol version"):
+            self._negotiate("TLSv1.2", SSL.TLS1_3_VERSION, SSL.TLS1_3_VERSION)
+
+    def test_tls_1_2_server(self):
+        for protocols in (None, "all", "TLSv1.2"):
+            with self.subTest(protocols=protocols):
+                self.assertEqual(
+                    self._negotiate(protocols, SSL.TLS1_2_VERSION, SSL.TLS1_2_VERSION),
+                    "TLSv1.2",
+                )
+
+    def test_tls_1_2_server_refuses_tlsv1_3(self):
+        with self.assertRaisesRegex(SSL.Error, "protocol version"):
+            self._negotiate("TLSv1.3", SSL.TLS1_2_VERSION, SSL.TLS1_2_VERSION)
+
+    def test_default_refuses_tls_1_0_and_1_1_at_security_level_0(self):
+        with self.assertRaisesRegex(SSL.Error, "protocol version"):
+            self._negotiate(
+                None, SSL.TLS1_VERSION, SSL.TLS1_1_VERSION, "DEFAULT:@SECLEVEL=0"
+            )
+
+    def test_all_reaches_a_tls_1_0_server_at_security_level_0(self):
+        self.assertEqual(
+            self._negotiate(
+                "all", SSL.TLS1_VERSION, SSL.TLS1_VERSION, "DEFAULT:@SECLEVEL=0"
+            ),
+            "TLSv1",
+        )
+
+    def test_all_with_a_gap_reaches_tls_1_2_and_1_3_servers(self):
+        for protocols, lowest, highest, expected in (
+            ("all -TLSv1.1", SSL.TLS1_2_VERSION, SSL.TLS1_3_VERSION, "TLSv1.3"),
+            ("all -TLSv1.1", SSL.TLS1_2_VERSION, SSL.TLS1_2_VERSION, "TLSv1.2"),
+            ("all -TLSv1.2", SSL.TLS1_3_VERSION, SSL.TLS1_3_VERSION, "TLSv1.3"),
+        ):
+            with self.subTest(protocols=protocols, expected=expected):
+                self.assertEqual(self._negotiate(protocols, lowest, highest), expected)
+
+    def test_tlsv1_3_is_not_offered_when_left_out(self):
+        for protocols in ("TLSv1.1 TLSv1.2", "all -TLSv1.3"):
+            with self.subTest(protocols=protocols):
+                self.assertEqual(
+                    self._negotiate(protocols, SSL.TLS1_VERSION, SSL.TLS1_3_VERSION),
+                    "TLSv1.2",
+                )
 
 
 class TestVerifyCb(unittest.TestCase):

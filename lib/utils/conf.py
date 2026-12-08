@@ -790,16 +790,18 @@ def print_config_file_option():
         "                      Set the TLS protocol selection criteria. This format\n"
         "                      is the same as Apache's SSLProtocol documented at http\n"
         "                      s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl\n"
-        "                      protocol . If not specified the asadm will use ' -all\n"
-        "                      +TLSv1.2' if has support for TLSv1.2,otherwise it will\n"
-        "                      be ' -all +TLSv1'."
+        "                      protocol . Commas may also separate entries, as in the\n"
+        "                      server's protocols setting. 'all' means TLSv1 to TLSv1.3.\n"
+        "                      Default: 'TLSv1.2,+TLSv1.3'"
     )
     print(
         " --tls-cipher-suite=TLS_CIPHER_SUITE\n"
         "                      Set the TLS cipher selection criteria. The format is\n"
         "                      the same as Open_sSL's Cipher List Format documented\n"
         "                      at https://www.openssl.org/docs/man1.0.1/apps/ciphers.\n"
-        "                      html"
+        "                      html\n"
+        "                      Applies to TLSv1.2 and older. Use --tls-protocols\n"
+        "                      TLSv1.2 to enforce it."
     )
     print(
         " --tls-keyfile=path   Path to the key for mutual authentication (if Aerospike\n"

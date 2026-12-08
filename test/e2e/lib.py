@@ -53,8 +53,8 @@ IMAGE_REPO = os.environ.get(
     "artifact.aerospike.io/database-docker-test-local/aerospike-server-enterprise",
 )
 SERVER_8_2_0_TAG = "8.2.0.0_20260918T215052Z"
-SERVER_8_2_1_TAG = "8.2.1.0-64_20261123T174538Z"
-SERVER_TAG = os.environ.get("ASADM_E2E_SERVER_TAG", SERVER_8_2_0_TAG)
+SERVER_8_2_1_TAG = "8.2.1.0-81_20261207T183748Z"
+SERVER_TAG = os.environ.get("ASADM_E2E_SERVER_TAG", SERVER_8_2_1_TAG)
 
 WORK_DIRECTORY = "work"
 LUA_DIRECTORY = "work/lua"
@@ -678,75 +678,81 @@ def start(
     if not RUNNING:
         RUNNING = True
 
-        if USE_DOCKER_SERVERS:
-            print("Starting asd")
+        try:
+            if USE_DOCKER_SERVERS:
+                print("Starting asd")
 
-            init_work_dir()
-            init_state_dirs()
+                init_work_dir()
+                init_state_dirs()
 
-            if template_file == "aerospike_tls.conf":
-                generate_tls_certs()
+                if template_file == "aerospike_tls.conf":
+                    generate_tls_certs()
 
-            first_base = PORT
-            for index in range(1, num_nodes + 1):
-                ip = start_server(
-                    first_base,
-                    index,
-                    docker_tag=docker_tag,
-                    template_file=template_file,
-                    template_content=template_content,
-                    config_content=config_content,
-                    preview_features=preview_features,
-                    ckpt_dir=ckpt_dir,
-                    mesh_over_bridge=mesh_over_bridge,
-                    enable_security=enable_security,
-                )
-                if index == 1:
-                    SERVER_IP = ip
-        else:
-            SERVER_IP = "127.0.0.1"
+                first_base = PORT
+                for index in range(1, num_nodes + 1):
+                    ip = start_server(
+                        first_base,
+                        index,
+                        docker_tag=docker_tag,
+                        template_file=template_file,
+                        template_content=template_content,
+                        config_content=config_content,
+                        preview_features=preview_features,
+                        ckpt_dir=ckpt_dir,
+                        mesh_over_bridge=mesh_over_bridge,
+                        enable_security=enable_security,
+                    )
+                    if index == 1:
+                        SERVER_IP = ip
+            else:
+                SERVER_IP = "127.0.0.1"
 
-        if mesh_over_bridge:
-            wait_for_cluster(num_nodes)
+            if mesh_over_bridge:
+                wait_for_cluster(num_nodes)
 
-        print("Connecting client")
+            print("Connecting client")
 
-        connect_client(enable_security)
-
-        print("Client connected")
-
-        if enable_security:
-            CLIENT.admin_grant_roles(
-                "admin",
-                [
-                    "sys-admin",
-                    "user-admin",
-                    "data-admin",
-                    "read-write-udf",
-                    "sindex-admin",
-                    "read",
-                    "write",
-                    "read-write",
-                ],
-            )
-
-            CLIENT.close()
-            connect_client()
-
-        # Add roster management for strong consistency namespace if using latest config
-        if template_file == "aerospike_latest.conf":
-            print("Setting up roster for strong consistency namespace")
-            roster_cmd = "manage roster stage observed ns test_sc; manage recluster;"
-
-            util.run_asadm(
-                f"-h {SERVER_IP}:{PORT} --enable -e '{roster_cmd}' -Uadmin -Padmin"
-            )
-
-            print("Roster setup completed")
-
-            # Reconnect to ensure proper connectivity
-            CLIENT.close()
             connect_client(enable_security)
+
+            print("Client connected")
+
+            if enable_security:
+                CLIENT.admin_grant_roles(
+                    "admin",
+                    [
+                        "sys-admin",
+                        "user-admin",
+                        "data-admin",
+                        "read-write-udf",
+                        "sindex-admin",
+                        "read",
+                        "write",
+                        "read-write",
+                    ],
+                )
+
+                CLIENT.close()
+                connect_client()
+
+            # Add roster management for strong consistency namespace if using latest config
+            if template_file == "aerospike_latest.conf":
+                print("Setting up roster for strong consistency namespace")
+                roster_cmd = (
+                    "manage roster stage observed ns test_sc; manage recluster;"
+                )
+
+                util.run_asadm(
+                    f"-h {SERVER_IP}:{PORT} --enable -e '{roster_cmd}' -Uadmin -Padmin"
+                )
+
+                print("Roster setup completed")
+
+                # Reconnect to ensure proper connectivity
+                CLIENT.close()
+                connect_client(enable_security)
+        except BaseException:
+            stop()
+            raise
 
     else:
         if do_reset:
@@ -885,7 +891,10 @@ def stop():
     """
     Disconnects the client and stops the running asd process.
     """
-    if RUNNING:
+    if not RUNNING:
+        return
+
+    try:
         print("Disconnecting client")
 
         if CLIENT is None:
@@ -900,14 +909,18 @@ def stop():
         print("Stopping asd")
         for i in range(0, NODE_CAPACITY):
             if NODES[i] is not None:
-                NODES[i].stop()
-                NODES[i].remove()
+                try:
+                    NODES[i].stop()
+                    NODES[i].remove()
+                except docker.errors.APIError as e:
+                    print("Could not stop node %d: %s" % (i + 1, e))
+
                 NODES[i] = None
                 NODE_CONFS[i] = None
 
         remove_state_dirs()
         remove_work_dir()
-
+    finally:
         RUNNING = False
 
 

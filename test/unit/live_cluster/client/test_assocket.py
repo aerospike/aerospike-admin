@@ -46,6 +46,37 @@ class AsyncioSSLConnectionAdapterTest(unittest.TestCase):
         with patch.object(SSL.Connection, "recv", side_effect=SSL.ZeroReturnError()):
             self.assertEqual(conn.recv(8), b"")
 
+    def test_want_read_is_a_blocking_io_error(self):
+        """TOOLS-2267: asyncio retries the read."""
+        conn = _AsyncioSSLConnectionAdapter(SSL.Context(SSL.TLS_METHOD), None)
+
+        with patch.object(SSL.Connection, "recv", side_effect=SSL.WantReadError()):
+            with self.assertRaises(BlockingIOError):
+                conn.recv(8)
+
+    def test_a_tls_alert_on_read_is_a_connection_error(self):
+        """TOOLS-4721: asyncio prints a traceback for a read error that is not an
+        OSError, as for this alert on the first read over TLS 1.3."""
+        conn = _AsyncioSSLConnectionAdapter(SSL.Context(SSL.TLS_METHOD), None)
+        alert = SSL.Error([("SSL routines", "", "tlsv13 alert certificate required")])
+
+        with patch.object(SSL.Connection, "recv", side_effect=alert):
+            with self.assertRaises(ConnectionError) as ctx:
+                conn.recv(8)
+
+        self.assertEqual(str(ctx.exception), str(alert))
+
+    def test_a_tls_error_on_send_is_a_connection_error(self):
+        """TOOLS-4721: asyncio's write path prints the same traceback."""
+        conn = _AsyncioSSLConnectionAdapter(SSL.Context(SSL.TLS_METHOD), None)
+        alert = SSL.Error([("SSL routines", "", "tlsv13 alert certificate required")])
+
+        with patch.object(SSL.Connection, "send", side_effect=alert):
+            with self.assertRaises(ConnectionError) as ctx:
+                conn.send(b"request")
+
+        self.assertEqual(str(ctx.exception), str(alert))
+
 
 class ASSocketFailureTest(unittest.IsolatedAsyncioTestCase):
     """TOOLS-4644: a failure says which step failed and why."""

@@ -25,7 +25,12 @@ import unittest
 
 from lib.secret_agent.testing import FakeSecretAgent
 from test.unit.secret_agent import pki
-from test.unit.utils.test_conf import KEYFILE_PASSWORD_HELP, SECRET_AGENT_HELP
+from test.unit.utils.test_conf import (
+    KEYFILE_PASSWORD_HELP,
+    SECRET_AGENT_HELP,
+    TLS_CIPHER_SUITE_HELP,
+    TLS_PROTOCOLS_HELP,
+)
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 ASINFO = os.path.join(ROOT, "asinfo", "asinfo.py")
@@ -277,6 +282,35 @@ class AsinfoRealAsadmTest(unittest.TestCase):
             cp.stderr, r"\A" + re.escape(warning + "\n") + REFUSED_CONNECT_ERROR
         )
 
+    def test_a_value_starting_with_a_dash_reaches_asadm(self):
+        """TOOLS-4721: asadm takes such a value only joined to its option."""
+        bindir = install_asadm(self, REAL_ASADM)
+        env = dict(
+            os.environ,
+            PATH=bindir + os.pathsep + os.environ.get("PATH", ""),
+            ASADM_PYTHON=sys.executable,
+            ASADM_SCRIPT=ASADM,
+        )
+
+        for argv in (
+            ["--tls-enable", "--tls-protocols=-all,+TLSv1.2"],
+            ["--tls-enable", "--tls-protocols", "-all +TLSv1.2"],
+            ["-U", "admin", "--password=-pw"],
+        ):
+            with self.subTest(argv=argv):
+                cp = subprocess.run(
+                    [sys.executable, ASINFO, "--no-config-file", "-h", "127.0.0.1"]
+                    + ["-p", "1", *argv, "-v", "build"],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=60,
+                )
+
+                self.assertEqual(cp.returncode, 1, cp.stdout + cp.stderr)
+                self.assertEqual(cp.stdout, "")
+                self.assertRegex(cp.stderr, r"\A" + REFUSED_CONNECT_ERROR)
+
 
 class AsinfoSecretAgentOptionsTest(unittest.TestCase):
     """asinfo hands the Secret Agent options and secrets: values to asadm as given."""
@@ -313,11 +347,11 @@ class AsinfoSecretAgentOptionsTest(unittest.TestCase):
         self.assertEqual(cp.stderr, "")
 
         for forwarded in (
-            "--password secrets:aql:pw",
-            "--sa-address agent:4000",
-            "--sa-port 4001",
-            "--sa-timeout 500",
-            "--sa-ca-file /ca.pem",
+            "--password=secrets:aql:pw",
+            "--sa-address=agent:4000",
+            "--sa-port=4001",
+            "--sa-timeout=500",
+            "--sa-ca-file=/ca.pem",
         ):
             self.assertIn(forwarded, cp.stdout)
 
@@ -333,7 +367,7 @@ class AsinfoSecretAgentOptionsTest(unittest.TestCase):
 
         self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
         self.assertEqual(cp.stderr, LEGACY_CAFILE_WARNING)
-        self.assertIn("--sa-ca-file /ca.pem", cp.stdout)
+        self.assertIn("--sa-ca-file=/ca.pem", cp.stdout)
         self.assertNotIn("--sa-cafile", cp.stdout)
 
     def test_ca_file_beats_legacy_cafile_in_either_order(self):
@@ -345,7 +379,7 @@ class AsinfoSecretAgentOptionsTest(unittest.TestCase):
                 cp = self.run_asinfo(*argv)
 
                 self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
-                self.assertIn("--sa-ca-file /new.pem", cp.stdout)
+                self.assertIn("--sa-ca-file=/new.pem", cp.stdout)
                 self.assertNotIn("/old.pem", cp.stdout)
                 self.assertEqual(cp.stderr, LEGACY_CAFILE_WARNING)
 
@@ -498,6 +532,12 @@ class AsinfoHelpTest(unittest.TestCase):
 
     def test_help_secret_agent_block(self):
         self.assertIn(SECRET_AGENT_HELP, self.help)
+
+    def test_help_tls_protocols_block(self):
+        self.assertIn(TLS_PROTOCOLS_HELP, self.help)
+
+    def test_help_tls_cipher_suite_block(self):
+        self.assertIn(TLS_CIPHER_SUITE_HELP, self.help)
 
     def test_asinfo_txt_holds_the_help(self):
         with open(os.path.join(ROOT, "asinfo", "asinfo.txt")) as f:
@@ -703,16 +743,15 @@ class AsinfoModeTLSClosedConnectionTest(unittest.TestCase):
         )
 
     def test_closed_without_notify_at_login_is_one_error(self):
-        """A source run also prints asyncio's "Fatal read error" block here, so
-        only the ERROR lines are checked."""
+        """TOOLS-4721: without asyncio's "Fatal read error" traceback."""
         cp = self.run_asadm(_close_without_notify, "-U", "admin", "-P", "admin")
-        errors = [line for line in cp.stderr.splitlines() if line.startswith("ERROR:")]
+        lines = cp.stderr.splitlines()
 
         self.assertEqual(cp.returncode, 1)
         self.assertEqual(cp.stdout, "")
-        self.assertEqual(len(errors), 1, cp.stderr)
+        self.assertEqual(len(lines), 1, cp.stderr)
         self.assertTrue(
-            errors[0].startswith(
+            lines[0].startswith(
                 "ERROR: Not able to login and authenticate any cluster with {}:"
                 " Error: ".format(self.seed)
             ),

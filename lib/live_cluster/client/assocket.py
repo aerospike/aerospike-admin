@@ -57,6 +57,7 @@ class _AsyncioSSLConnectionAdapter(SSL.Connection):
         since pyOpenSSL.SSL.Connection (basically a socket) is not compatible with asyncio streams and raises SSL.WantReadError
         in cases when no data is available to read. If we raise SSL.WantReadError asyncio will close the underlying socket
         and not allow retries. By raising BlockingIOError asyncio will retry the read operation. See: TOOLS-2267 for more info
+        Any other SSL.Error is raised as a ConnectionError, which asyncio reports without a traceback.
         """
         try:
             return super().recv(bufsiz, flags)
@@ -64,6 +65,14 @@ class _AsyncioSSLConnectionAdapter(SSL.Connection):
             raise BlockingIOError("Wrapped SSL.WantReadError")
         except SSL.ZeroReturnError:
             return b""
+        except SSL.Error as e:
+            raise ConnectionError(str(e)) from e
+
+    def send(self, buf: bytes, flags: int = 0) -> int:
+        try:
+            return super().send(buf, flags)
+        except SSL.Error as e:
+            raise ConnectionError(str(e)) from e
 
 
 logger = logging.getLogger(__name__)

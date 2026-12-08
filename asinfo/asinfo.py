@@ -176,16 +176,18 @@ def print_config_file_option():
         "                      Set the TLS protocol selection criteria. This format\n"
         "                      is the same as Apache's SSLProtocol documented at http\n"
         "                      s://httpd.apache.org/docs/current/mod/mod_ssl.html#ssl\n"
-        "                      protocol . If not specified the asinfo will use '-all\n"
-        "                      +TLSv1.2' if has support for TLSv1.2,otherwise it will\n"
-        "                      be '-all +TLSv1'."
+        "                      protocol . Commas may also separate entries, as in the\n"
+        "                      server's protocols setting. 'all' means TLSv1 to TLSv1.3.\n"
+        "                      Default: 'TLSv1.2,+TLSv1.3'"
     )
     print(
         " --tls-cipher-suite=TLS_CIPHER_SUITE\n"
         "                      Set the TLS cipher selection criteria. The format is\n"
         "                      the same as Open_sSL's Cipher List Format documented\n"
         "                      at https://www.openssl.org/docs/man1.0.1/apps/ciphers.\n"
-        "                      html"
+        "                      html\n"
+        "                      Applies to TLSv1.2 and older. Use --tls-protocols\n"
+        "                      TLSv1.2 to enforce it."
     )
     print(
         " --tls-keyfile=TLS_KEYFILE <path>\n"
@@ -421,11 +423,11 @@ for arg, val in vars(args).items():
             and (arg not in pwd_args or val != DEFAULTPASSWORD)
         ):
             # If not a default values then only pass to asadm.
-            cmd.append("--%s" % (str(arg)))
-            if val is not True:
-                # If not enable/disable argument then pass value also.
-                # Some values may have space in it, to make it correct we need quotes.
-                cmd.append("%s" % (val))
+            if val is True:
+                cmd.append("--%s" % arg)
+            else:
+                # Joined, so asadm does not read a value starting with "-" as an option.
+                cmd.append("--%s=%s" % (arg, val))
 
 # asinfo works with only single node (seed node)
 
