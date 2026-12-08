@@ -891,7 +891,10 @@ def stop():
     """
     Disconnects the client and stops the running asd process.
     """
-    if RUNNING:
+    if not RUNNING:
+        return
+
+    try:
         print("Disconnecting client")
 
         if CLIENT is None:
@@ -906,14 +909,18 @@ def stop():
         print("Stopping asd")
         for i in range(0, NODE_CAPACITY):
             if NODES[i] is not None:
-                NODES[i].stop()
-                NODES[i].remove()
+                try:
+                    NODES[i].stop()
+                    NODES[i].remove()
+                except docker.errors.APIError as e:
+                    print("Could not stop node %d: %s" % (i + 1, e))
+
                 NODES[i] = None
                 NODE_CONFS[i] = None
 
         remove_state_dirs()
         remove_work_dir()
-
+    finally:
         RUNNING = False
 
 
