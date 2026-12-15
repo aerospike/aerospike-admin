@@ -88,6 +88,10 @@ def days(data: dict[str, Any]) -> str:
     return f"{dates[0]} to {dates[-1]}, {len(dates)} days"
 
 
+def _total_data_used(rows: list[dict[str, Any]]) -> int:
+    return sum(row.get("data_used", 0) for row in rows)
+
+
 def _license_usage(row: dict[str, Any]) -> float | None:
     """The contract's unique data: data_used / rf / (ratio / 1000)."""
     try:
@@ -100,6 +104,33 @@ def _total_license_usage(rows: list[dict[str, Any]]) -> float | None:
     usages = [_license_usage(row) for row in rows]
 
     return None if None in usages else sum(usages)
+
+
+def _mode(row: dict[str, Any]) -> str | None:
+    """SC or AP. None when the row does not say, as on server 8.2.1.0."""
+    sc = row.get("sc")
+
+    if not isinstance(sc, bool):
+        return None
+
+    return "SC" if sc else "AP"
+
+
+def _mode_totals(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    """The totals split by mode, all None unless every row's mode is known."""
+    modes = [_mode(row) for row in rows]
+    known = bool(rows) and None not in modes
+    totals: dict[str, float | None] = {}
+
+    for mode in ("SC", "AP"):
+        of_mode = [row for row, row_mode in zip(rows, modes) if row_mode == mode]
+        prefix = mode.lower()
+        totals[f"{prefix}_data_used"] = _total_data_used(of_mode) if known else None
+        totals[f"{prefix}_license_usage"] = (
+            _total_license_usage(of_mode) if known else None
+        )
+
+    return totals
 
 
 def _time_of_day(sample: dict[str, Any]) -> str:
@@ -124,8 +155,9 @@ def sample_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
                 "nodes": sample.get("nodes"),
                 "nodes_reported": sample.get("nodes_reported"),
                 "migrating": sample.get("migrating"),
-                "data_used": sum(row.get("data_used", 0) for row in namespaces),
+                "data_used": _total_data_used(namespaces),
                 "license_usage": _total_license_usage(namespaces),
+                **_mode_totals(namespaces),
             }
         )
 
@@ -148,6 +180,7 @@ def namespace_rows(
     return [
         {
             "namespace": names.get(row.get("ns"), row.get("ns")),
+            "mode": _mode(row),
             "rf": row.get("rf"),
             "ratio": row.get("ratio") / 1000 if row.get("ratio") is not None else None,
             "data_used": row.get("data_used"),

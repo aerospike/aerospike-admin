@@ -56,6 +56,18 @@ def sample(date, slot, data_used, migrating=False, reported=3, extra_rows=()):
     }
 
 
+def mode_sample(slot, test, bar):
+    """Namespaces `test` and `bar`. A mode of None leaves `sc` out."""
+    bar_row = {"data_used": 8192, "ns": ns_hash("bar"), "ratio": 500, "rf": 1}
+    value = sample("2026-10-03", slot, 4096, extra_rows=(bar_row,))
+
+    for row, mode in zip(value["data"]["rows"], (test, bar)):
+        if mode is not None:
+            row["sc"] = mode
+
+    return value
+
+
 def export_data(records=(), feature_key=None):
     return {
         "cluster": CLUSTER,
@@ -318,6 +330,71 @@ class ShowUsageTest(unittest.TestCase):
         self.assertEqual(rows["bar"][-1], "--")
         self.assertEqual(rows[""][-2], "12.000 KiB")
         self.assertIn(rows[""][-1], ("", "--"))
+
+    def show_modes(self, *samples):
+        self.show(
+            export_data([("2026-10-03", list(samples))]), namespaces=["bar", "test"]
+        )
+
+        return (
+            {row[1]: row[5:] for row in self.rows(self.SAMPLES) if row[0]},
+            {row[0]: row[1:] for row in self.rows(self.NAMESPACES)},
+        )
+
+    def test_shows_each_mode_and_the_totals_split_by_mode(self):
+        samples, namespaces = self.show_modes(mode_sample(1, True, False))
+
+        self.assertEqual(
+            samples["00:00:05"],
+            ["12.000 KiB", "18.000 KiB"]
+            + ["4.000 KiB", "2.000 KiB"]
+            + ["8.000 KiB", "16.000 KiB"],
+        )
+        self.assertRegex(self.table(self.SAMPLES), r"\|~+SC~+\|~+AP~+")
+        self.assertEqual(namespaces["test"][0], "SC")
+        self.assertEqual(namespaces["bar"][0], "AP")
+        self.assertEqual(namespaces[""][-2:], ["12.000 KiB", "18.000 KiB"])
+
+    def test_a_window_mixing_samples_with_and_without_modes(self):
+        samples, namespaces = self.show_modes(
+            mode_sample(1, None, None),
+            mode_sample(2, True, None),
+            mode_sample(3, True, False),
+        )
+        total = ["12.000 KiB", "18.000 KiB"]
+
+        self.assertEqual(samples["00:00:05"], total + ["--"] * 4)
+        self.assertEqual(samples["08:00:05"], total + ["--"] * 4)
+        self.assertNotIn("--", samples["16:00:05"])
+        self.assertEqual((namespaces["test"][0], namespaces["bar"][0]), ("SC", "AP"))
+
+    def test_a_namespace_without_a_mode_is_not_shown_as_ap(self):
+        _, namespaces = self.show_modes(mode_sample(1, True, None))
+
+        self.assertEqual(namespaces["test"][0], "SC")
+        self.assertEqual(namespaces["bar"][0], "--")
+
+    def test_an_export_without_modes_has_no_mode_columns(self):
+        self.show_modes(mode_sample(1, None, None))
+
+        self.assertEqual(
+            self.table(self.SAMPLES).splitlines()[1:],
+            [
+                "      Date|    Time|~~~~Nodes~~~~~|Migrating| Data Used|   License",
+                "          |        |Total|Reported|         |          |     Usage",
+                "2026-10-03|00:00:05|    3|       3|False    |12.000 KiB|18.000 KiB",
+            ],
+        )
+        self.assertEqual(
+            self.table(self.NAMESPACES).splitlines()[1:],
+            [
+                "Namespace|Replication|Compression| Data Used|   License",
+                "         |     Factor|      Ratio|          |     Usage",
+                "bar      |          1|        0.5| 8.000 KiB|16.000 KiB",
+                "test     |          2|        1.0| 4.000 KiB| 2.000 KiB",
+                "         |           |           |12.000 KiB|18.000 KiB",
+            ],
+        )
 
     def test_with_the_pager_on_the_header_and_both_tables_page_together(self):
         CliView.pager = CliView.LESS
