@@ -206,6 +206,72 @@ class SampleRowsTest(unittest.TestCase):
         self.assertEqual(usage_export.sample_rows(export()["data"]), [])
 
 
+class ModeTotalsTest(unittest.TestCase):
+    SPLIT = ("sc_data_used", "sc_license_usage", "ap_data_used", "ap_license_usage")
+
+    def row(self, modes, rows=((100, 500, 2), (300, 1000, 2), (50, 1000, 1))):
+        """The sample row of one sample. A mode of None leaves `sc` out."""
+        value = sample("2026-10-03", 1, rows[: len(modes)])
+
+        for namespace, mode in zip(value["data"]["rows"], modes):
+            if mode is not None:
+                namespace["sc"] = mode
+
+        data = export([record("2026-10-03", [value])])["data"]
+
+        return usage_export.sample_rows(data)[0]
+
+    def split(self, row):
+        return tuple(row[key] for key in self.SPLIT)
+
+    def test_splits_the_totals_by_mode(self):
+        self.assertEqual(
+            self.split(self.row([True, False, True])), (150, 150, 300, 150)
+        )
+
+    @parameterized.expand(
+        [
+            ("both", [True, False, True]),
+            ("all_sc", [True, True, True]),
+            ("all_ap", [False, False, False]),
+        ]
+    )
+    def test_the_split_adds_up_to_the_total(self, _, modes):
+        row = self.row(modes)
+
+        self.assertEqual(row["sc_data_used"] + row["ap_data_used"], row["data_used"])
+        self.assertAlmostEqual(
+            row["sc_license_usage"] + row["ap_license_usage"], row["license_usage"]
+        )
+
+    def test_a_mode_no_namespace_has_is_zero(self):
+        self.assertEqual(self.split(self.row([False, False])), (0, 0, 400, 250))
+
+    @parameterized.expand(
+        [
+            ("no_row_has_it", [None, None]),
+            ("one_row_lacks_it", [True, None]),
+            ("text_is_not_a_mode", [True, "false"]),
+            ("number_is_not_a_mode", [True, 0]),
+        ]
+    )
+    def test_an_unknown_mode_leaves_only_the_overall_total(self, _, modes):
+        row = self.row(modes)
+
+        self.assertEqual(self.split(row), (None, None, None, None))
+        self.assertEqual(row["data_used"], 400)
+        self.assertEqual(row["license_usage"], 250)
+
+    def test_a_sample_without_namespaces_has_no_split(self):
+        self.assertEqual(self.split(self.row([])), (None, None, None, None))
+
+    def test_a_row_that_cannot_be_divided_blanks_only_its_own_mode(self):
+        row = self.row([True, False], rows=((100, 0, 2), (300, 1000, 2)))
+
+        self.assertEqual(self.split(row), (100, None, 300, 150))
+        self.assertIsNone(row["license_usage"])
+
+
 class LatestSampleTest(unittest.TestCase):
     def test_the_newest_sample_of_the_newest_day(self):
         data = export(
@@ -264,6 +330,17 @@ class NamespaceRowsTest(unittest.TestCase):
 
         self.assertIsNone(
             usage_export.namespace_rows(latest, ["test"])[0]["license_usage"]
+        )
+
+    @parameterized.expand(
+        [("sc", {"sc": True}, "SC"), ("ap", {"sc": False}, "AP"), ("unknown", {}, None)]
+    )
+    def test_names_the_mode(self, _, fields, expected):
+        latest = sample("2026-10-03", 1, [(10, 1000, 2)], names=["test"])["data"]
+        latest["rows"][0].update(fields)
+
+        self.assertEqual(
+            usage_export.namespace_rows(latest, ["test"])[0]["mode"], expected
         )
 
 

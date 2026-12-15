@@ -2520,6 +2520,27 @@ show_udfs = Sheet(
     order_by=FieldSorter("Filename"),
 )
 
+
+def _usage_mode_totals(mode: str):
+    prefix = mode.lower()
+
+    return Subgroup(
+        mode,
+        (
+            Field(
+                "Data Used",
+                Projectors.Number("samples", f"{prefix}_data_used"),
+                converter=Converters.byte,
+            ),
+            Field(
+                "License Usage",
+                Projectors.Number("samples", f"{prefix}_license_usage"),
+                converter=Converters.byte,
+            ),
+        ),
+    )
+
+
 show_usage_samples = Sheet(
     (
         Field("Date", Projectors.String("samples", "date")),
@@ -2554,6 +2575,8 @@ show_usage_samples = Sheet(
             Projectors.Number("samples", "license_usage"),
             converter=Converters.byte,
         ),
+        _usage_mode_totals("SC"),
+        _usage_mode_totals("AP"),
     ),
     from_source="samples",
     for_each="samples",
@@ -2571,6 +2594,7 @@ def _sum_unless_a_row_has_none(edatas: list[EntryData]):
 show_usage_namespaces = Sheet(
     (
         Field("Namespace", Projectors.String("namespaces", "namespace")),
+        Field("Mode", Projectors.String("namespaces", "mode")),
         Field("Replication Factor", Projectors.Number("namespaces", "rf")),
         Field("Compression Ratio", Projectors.Float("namespaces", "ratio")),
         Field(
